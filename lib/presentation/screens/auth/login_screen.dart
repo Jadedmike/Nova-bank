@@ -1,22 +1,32 @@
-import 'package:flutter/material.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_text_styles.dart';
-import '../../../core/utils/hash_helper.dart';
-import '../../../data/services/auth_service.dart';
-import '../home/dashboard_screen.dart';
-import '../../widgets/custom_text_field.dart';
-import '../../widgets/primary_button.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
-class LoginScreen extends StatefulWidget {
+import '../../../app/providers/banking_providers.dart';
+import '../../../core/domain/entities/user.dart';
+import '../../../core/errors/result.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_glass_theme.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../utils/banking_failure_message_mapper.dart';
+import '../../widgets/ambient_background.dart';
+import '../../widgets/custom_text_field.dart';
+import '../../widgets/glass_container.dart';
+import '../../widgets/primary_button.dart';
+import '../home/dashboard_screen.dart';
+import 'register_screen.dart';
+
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   late final TextEditingController _usernameController;
   late final TextEditingController _passwordController;
+  bool _isSubmitting = false;
+  bool _obscurePassword = true;
 
   @override
   void initState() {
@@ -32,102 +42,190 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _onLoginPressed() {
+  Future<void> _onLoginPressed() async {
+    if (_isSubmitting) return;
+
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
 
-    final user = AuthService.getUser();
+    setState(() {
+      _isSubmitting = true;
+    });
 
-    if (user == null) {
-      _showMessage('User not found');
-      return;
+    try {
+      final result = await ref
+          .read(authRepositoryProvider)
+          .login(username: username, password: password);
+
+      if (!mounted) return;
+
+      switch (result) {
+        case Success<User>():
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const DashboardScreen()),
+          );
+        case Failure<User>(:final failure):
+          _showMessage(BankingFailureMessageMapper.forLogin(failure));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
     }
-
-    final storedUsername = user['username'];
-    final storedHash = user['passwordHash'];
-
-    if (username != storedUsername) {
-      _showMessage('Incorrect username');
-      return;
-    }
-
-    final enteredHash = HashHelper.hashPassword(password);
-
-    if (enteredHash != storedHash) {
-      _showMessage('Incorrect password');
-      return;
-    }
-
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const DashboardScreen()),
-    );
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.surface,
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          message,
-          style: AppTextStyles.body.copyWith(color: AppColors.textPrimary),
-        ),
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
+    final glassTheme =
+        Theme.of(context).extension<AppGlassTheme>() ?? AppGlassTheme.standard;
+
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text('Nova Bank', style: AppTextStyles.appTitle),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Login to your account',
-                    style: AppTextStyles.bodySecondary,
-                  ),
-                  const SizedBox(height: 32),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: AppColors.border),
+      body: AmbientBackground(
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    GlassContainer(
+                      padding: const EdgeInsets.all(14),
+                      borderRadius: BorderRadius.circular(18),
+                      borderColor: glassTheme.glassHighlightBorder,
+                      child: const Icon(
+                        Icons.account_balance_rounded,
+                        color: AppColors.primary,
+                        size: 32,
+                      ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Login', style: AppTextStyles.screenTitle),
-                        const SizedBox(height: 24),
-                        CustomTextField(
-                          controller: _usernameController,
-                          hintText: 'Username',
-                        ),
-                        const SizedBox(height: 16),
-                        CustomTextField(
-                          controller: _passwordController,
-                          hintText: 'Password',
-                          obscureText: true,
-                        ),
-                        const SizedBox(height: 24),
-                        PrimaryButton(
-                          text: 'Login',
-                          onPressed: _onLoginPressed,
+                    const SizedBox(height: 16),
+                    Text(
+                      'Nova Bank',
+                      style: AppTextStyles.appTitle,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Login to your account',
+                      style: AppTextStyles.bodySecondary,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 28),
+                    GlassContainer(
+                      useBlur: true,
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(24),
+                      borderRadius: BorderRadius.circular(24),
+                      borderColor: glassTheme.glassHighlightBorder,
+                      boxShadow: const <BoxShadow>[
+                        BoxShadow(
+                          color: AppColors.glassShadow,
+                          blurRadius: 24,
+                          offset: Offset(0, 10),
                         ),
                       ],
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text('Login', style: AppTextStyles.screenTitle),
+                          const SizedBox(height: 24),
+                          CustomTextField(
+                            controller: _usernameController,
+                            hintText: 'Username',
+                            enabled: !_isSubmitting,
+                            fillColor: AppColors.background,
+                            prefixIcon: const Icon(
+                              Icons.person_outline_rounded,
+                              color: AppColors.textSecondary,
+                            ),
+                            textInputAction: TextInputAction.next,
+                            autofillHints: const <String>[
+                              AutofillHints.username,
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          CustomTextField(
+                            controller: _passwordController,
+                            hintText: 'Password',
+                            obscureText: _obscurePassword,
+                            enabled: !_isSubmitting,
+                            fillColor: AppColors.background,
+                            prefixIcon: const Icon(
+                              Icons.lock_outline_rounded,
+                              color: AppColors.textSecondary,
+                            ),
+                            suffixIcon: IconButton(
+                              onPressed: () {
+                                setState(() {
+                                  _obscurePassword = !_obscurePassword;
+                                });
+                              },
+                              tooltip: _obscurePassword
+                                  ? 'Show password'
+                                  : 'Hide password',
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            textInputAction: TextInputAction.done,
+                            autofillHints: const <String>[
+                              AutofillHints.password,
+                            ],
+                            onSubmitted: (_) => _onLoginPressed(),
+                          ),
+                          const SizedBox(height: 24),
+                          PrimaryButton(
+                            text: 'Login',
+                            isLoading: _isSubmitting,
+                            onPressed: _onLoginPressed,
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 16),
+                    TextButton(
+                      onPressed: _isSubmitting
+                          ? null
+                          : () {
+                              Navigator.of(context).pushReplacement(
+                                MaterialPageRoute(
+                                  builder: (_) => const RegisterScreen(),
+                                ),
+                              );
+                            },
+                      child: Text.rich(
+                        TextSpan(
+                          text: "Don't have an account? ",
+                          style: AppTextStyles.bodySecondary,
+                          children: <InlineSpan>[
+                            TextSpan(
+                              text: 'Create Account',
+                              style: AppTextStyles.bodySecondary.copyWith(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

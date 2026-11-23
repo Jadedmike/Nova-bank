@@ -1,0 +1,89 @@
+import '../../core/errors/banking_failure.dart';
+
+/// Pure-Dart presentation mapper converting domain [BankingFailure] instances
+/// into context-specific user-facing message strings.
+///
+/// Each screen context uses a standalone exhaustive `switch` expression without
+/// wildcard (`_`) fallbacks so adding a new [BankingFailure] subtype triggers a
+/// compile-time exhaustiveness error across all four presentation contexts.
+final class BankingFailureMessageMapper {
+  BankingFailureMessageMapper._();
+
+  /// Shared user-facing message for [StorageFailure] across all screens.
+  static const String storageErrorMessage = 'Storage error. Please try again.';
+
+  /// Maps a [BankingFailure] to a user-facing message for `DashboardScreen`.
+  static String forDashboard(BankingFailure failure) {
+    return switch (failure) {
+      InsufficientFundsFailure() => 'Insufficient balance',
+      NotFoundFailure(resource: 'recipient_account') =>
+        'Recipient account not found',
+      NotFoundFailure() => 'Account not found',
+      ConflictFailure(code: 'self_transfer') =>
+        'Cannot transfer to the same account',
+      ValidationFailure(field: 'amount') => 'Enter valid amount',
+      ValidationFailure() => 'Enter valid data',
+      UnauthenticatedFailure() => 'Session expired. Please log in again.',
+      UnauthorizedFailure() => 'Unauthorized operation',
+      StorageFailure() => storageErrorMessage,
+      ConflictFailure() ||
+      UnexpectedFailure() => 'Operation failed. Please try again.',
+    };
+  }
+
+  /// Maps a [BankingFailure] to a user-facing message for `LoginScreen`.
+  ///
+  /// Intentionally maps both [UnauthenticatedFailure] and [ValidationFailure]
+  /// to the generic `'Invalid username or password'` message to avoid leaking
+  /// whether the username or password failed validation.
+  static String forLogin(BankingFailure failure) {
+    return switch (failure) {
+      UnauthenticatedFailure() ||
+      ValidationFailure() => 'Invalid username or password',
+      StorageFailure() => storageErrorMessage,
+      UnauthorizedFailure() ||
+      NotFoundFailure() ||
+      InsufficientFundsFailure() ||
+      ConflictFailure() ||
+      UnexpectedFailure() => 'Login failed. Please try again.',
+    };
+  }
+
+  /// Maps a [BankingFailure] to a user-facing message for `RegisterScreen`.
+  static String forRegister(BankingFailure failure) {
+    return switch (failure) {
+      ConflictFailure(code: 'duplicate_username') => 'Username already exists',
+      ValidationFailure(field: 'username', code: 'empty') =>
+        'Username cannot be empty',
+      ValidationFailure(field: 'username', code: 'too_short') =>
+        'Username must be at least 3 characters',
+      ValidationFailure(field: 'password', code: 'empty') =>
+        'Password cannot be empty',
+      ValidationFailure(field: 'password', code: 'too_short') =>
+        'Password must be at least 6 characters',
+      ValidationFailure() => 'Invalid registration details',
+      StorageFailure() => storageErrorMessage,
+      ConflictFailure() ||
+      UnauthenticatedFailure() ||
+      UnauthorizedFailure() ||
+      NotFoundFailure() ||
+      InsufficientFundsFailure() ||
+      UnexpectedFailure() => 'Registration failed. Please try again.',
+    };
+  }
+
+  /// Maps a [BankingFailure] to a user-facing message for `SplashScreen`.
+  static String forSplash(BankingFailure failure) {
+    return switch (failure) {
+      StorageFailure() => storageErrorMessage,
+      ValidationFailure() ||
+      UnauthenticatedFailure() ||
+      UnauthorizedFailure() ||
+      NotFoundFailure() ||
+      InsufficientFundsFailure() ||
+      ConflictFailure() ||
+      UnexpectedFailure() =>
+        'Unable to verify account status. Please try again.',
+    };
+  }
+}

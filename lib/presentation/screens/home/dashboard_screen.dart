@@ -1,21 +1,41 @@
-import 'package:flutter/material.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_text_styles.dart';
-import '../../../data/services/bank_service.dart';
-import '../../../data/services/storage_service.dart';
-import '../../../data/services/auth_service.dart';
-import '../auth/login_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
-class DashboardScreen extends StatefulWidget {
+import '../../../app/providers/banking_providers.dart';
+import '../../../core/domain/entities/bank_account.dart';
+import '../../../core/domain/entities/bank_transaction.dart';
+import '../../../core/domain/entities/transfer_receipt.dart';
+import '../../../core/domain/money.dart';
+import '../../../core/errors/banking_failure.dart';
+import '../../../core/errors/result.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_glass_theme.dart';
+import '../../../core/theme/app_text_styles.dart';
+import '../../utils/banking_failure_message_mapper.dart';
+import '../../widgets/action_tile_button.dart';
+import '../../widgets/ambient_background.dart';
+import '../../widgets/balance_hero_card.dart';
+import '../../widgets/glass_container.dart';
+import '../../widgets/transaction_list_tile.dart';
+import '../auth/login_screen.dart';
+import 'account_tab_view.dart';
+import 'activity_tab_view.dart';
+
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  State<DashboardScreen> createState() => _DashboardScreenState();
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
-  Map? account;
-  List transactions = [];
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  BankAccount? _account;
+  List<BankTransaction> _transactions = const <BankTransaction>[];
+  bool _isLoading = true;
+  String? _accountError;
+  bool _isLoggingOut = false;
+  bool _hasNavigatedToLogin = false;
+  int _selectedIndex = 0;
 
   @override
   void initState() {
@@ -23,320 +43,477 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _loadData();
   }
 
-  void _loadData() {
-    account = BankService.getAccount();
-    transactions = StorageService.transactionBox.get('list') ?? [];
-    setState(() {});
+  bool _handleSessionExpiration(BankingFailure failure) {
+    if (!mounted || _hasNavigatedToLogin) return true;
+
+    if (failure is UnauthenticatedFailure) {
+      _hasNavigatedToLogin = true;
+      _showMessage(_mapFailureMessage(failure));
+      Navigator.of(
+        context,
+      ).pushReplacement(MaterialPageRoute(builder: (_) => const LoginScreen()));
+      return true;
+    }
+
+    return false;
   }
 
-  Future<void> _logout() async {
-    await AuthService.logout();
+  Future<void> _loadData() async {
+    final accountResult = await ref
+        .read(accountRepositoryProvider)
+        .getCurrentAccount();
 
     if (!mounted) return;
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
-    );
+    switch (accountResult) {
+      case Failure<BankAccount?>(:final failure):
+        if (_handleSessionExpiration(failure)) return;
+        setState(() {
+          _account = null;
+          _transactions = const <BankTransaction>[];
+          _isLoading = false;
+          _accountError = _mapFailureMessage(failure);
+        });
+        return;
+      case Success<BankAccount?>(value: final loadedAccount):
+        if (loadedAccount == null) {
+          setState(() {
+            _account = null;
+            _transactions = const <BankTransaction>[];
+            _isLoading = false;
+            _accountError = 'Account unavailable';
+          });
+          return;
+        }
+
+        final txResult = await ref
+            .read(transactionRepositoryProvider)
+            .getTransactions(accountId: loadedAccount.id);
+
+        if (!mounted) return;
+
+        switch (txResult) {
+          case Success<List<BankTransaction>>(value: final loadedTransactions):
+            setState(() {
+              _account = loadedAccount;
+              _transactions = loadedTransactions;
+              _isLoading = false;
+              _accountError = null;
+            });
+          case Failure<List<BankTransaction>>(:final failure):
+            if (_handleSessionExpiration(failure)) return;
+            setState(() {
+              _account = loadedAccount;
+              _transactions = const <BankTransaction>[];
+              _isLoading = false;
+              _accountError = null;
+            });
+            _showMessage(_mapFailureMessage(failure));
+        }
+    }
+  }
+
+  Future<void> _logout() async {
+    if (_isLoggingOut || _hasNavigatedToLogin) return;
+    _isLoggingOut = true;
+
+    try {
+      final result = await ref.read(authRepositoryProvider).logout();
+
+      if (!mounted || _hasNavigatedToLogin) return;
+
+      switch (result) {
+        case Success<void>():
+          _hasNavigatedToLogin = true;
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const LoginScreen()),
+          );
+        case Failure<void>(:final failure):
+          _showMessage(_mapFailureMessage(failure));
+      }
+    } finally {
+      _isLoggingOut = false;
+    }
   }
 
   Future<void> _showAmountDialog({
     required String title,
-    required Future<void> Function(double amount)? onDeposit,
-    required Future<bool> Function(double amount)? onWithdraw,
+    required bool isDeposit,
   }) async {
-    final controller = TextEditingController();
+    final currentAccount = _account;
+    if (currentAccount == null) {
+      _showMessage(_accountError ?? 'Account unavailable');
+      return;
+    }
 
-    await showDialog(
+    await showDialog<void>(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          backgroundColor: AppColors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: Text(title, style: AppTextStyles.sectionTitle),
-          content: TextField(
-            controller: controller,
-            keyboardType: TextInputType.number,
-            style: AppTextStyles.body,
-            decoration: InputDecoration(
-              hintText: 'Enter amount',
-              hintStyle: AppTextStyles.bodySecondary,
-              filled: true,
-              fillColor: AppColors.background,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text('Cancel', style: AppTextStyles.bodySecondary),
-            ),
-            TextButton(
-              onPressed: () async {
-                final amount = double.tryParse(controller.text);
+      builder: (dialogContext) {
+        return _AmountDialog(
+          title: title,
+          onConfirm: (rawText) async {
+            final parsedAmount = Money.tryParseMajorUnits(
+              rawText,
+              currencyCode: currentAccount.balance.currencyCode,
+              fractionalDigits: currentAccount.balance.fractionalDigits,
+            );
 
-                if (amount == null || amount <= 0) {
-                  _showMessage('Enter valid amount');
+            if (parsedAmount == null || !parsedAmount.isPositive) {
+              _showMessage('Enter valid amount');
+              return;
+            }
+
+            final accountRepo = ref.read(accountRepositoryProvider);
+            final result = isDeposit
+                ? await accountRepo.deposit(amount: parsedAmount)
+                : await accountRepo.withdraw(amount: parsedAmount);
+
+            switch (result) {
+              case Success<BankAccount>():
+                if (dialogContext.mounted) {
+                  Navigator.pop(dialogContext);
+                }
+                if (!mounted) return;
+                await _loadData();
+              case Failure<BankAccount>(:final failure):
+                if (failure is UnauthenticatedFailure) {
+                  if (dialogContext.mounted) {
+                    Navigator.pop(dialogContext);
+                  }
+                  if (!mounted) return;
+                  _handleSessionExpiration(failure);
                   return;
                 }
-
-                if (title == 'Deposit' && onDeposit != null) {
-                  await onDeposit(amount);
-                }
-
-                if (title == 'Withdraw' && onWithdraw != null) {
-                  final success = await onWithdraw(amount);
-
-                  if (!success) {
-                    Navigator.pop(context);
-                    _showMessage('Insufficient balance');
-                    _loadData();
-                    return;
-                  }
-                }
-
-                Navigator.pop(context);
-                _loadData();
-              },
-              child: Text(
-                'Confirm',
-                style: AppTextStyles.body.copyWith(color: AppColors.primary),
-              ),
-            ),
-          ],
+                if (!mounted) return;
+                _showMessage(_mapFailureMessage(failure));
+            }
+          },
         );
       },
     );
   }
 
   Future<void> _showTransferDialog() async {
-    final accountController = TextEditingController();
-    final amountController = TextEditingController();
+    final currentAccount = _account;
+    if (currentAccount == null) {
+      _showMessage(_accountError ?? 'Account unavailable');
+      return;
+    }
 
-    await showDialog(
+    await showDialog<void>(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          backgroundColor: AppColors.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: Text('Transfer', style: AppTextStyles.sectionTitle),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: accountController,
-                style: AppTextStyles.body,
-                decoration: InputDecoration(
-                  hintText: 'Account ID',
-                  hintStyle: AppTextStyles.bodySecondary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: amountController,
-                keyboardType: TextInputType.number,
-                style: AppTextStyles.body,
-                decoration: InputDecoration(
-                  hintText: 'Amount',
-                  hintStyle: AppTextStyles.bodySecondary,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text('Cancel', style: AppTextStyles.bodySecondary),
-            ),
-            TextButton(
-              onPressed: () async {
-                final accountId = accountController.text.trim();
-                final amount = double.tryParse(amountController.text.trim());
+      builder: (dialogContext) {
+        return _TransferDialog(
+          onSend: (rawRecipientId, rawAmountText) async {
+            final recipientAccountId = rawRecipientId.trim();
+            final parsedAmount = Money.tryParseMajorUnits(
+              rawAmountText.trim(),
+              currencyCode: currentAccount.balance.currencyCode,
+              fractionalDigits: currentAccount.balance.fractionalDigits,
+            );
 
-                if (accountId.isEmpty || amount == null || amount <= 0) {
-                  _showMessage('Enter valid data');
+            if (recipientAccountId.isEmpty ||
+                parsedAmount == null ||
+                !parsedAmount.isPositive) {
+              _showMessage('Enter valid data');
+              return;
+            }
+
+            final result = await ref
+                .read(accountRepositoryProvider)
+                .transfer(
+                  recipientAccountId: recipientAccountId,
+                  amount: parsedAmount,
+                );
+
+            switch (result) {
+              case Success<TransferReceipt>():
+                if (dialogContext.mounted) {
+                  Navigator.pop(dialogContext);
+                }
+                if (!mounted) return;
+                await _loadData();
+              case Failure<TransferReceipt>(:final failure):
+                if (failure is UnauthenticatedFailure) {
+                  if (dialogContext.mounted) {
+                    Navigator.pop(dialogContext);
+                  }
+                  if (!mounted) return;
+                  _handleSessionExpiration(failure);
                   return;
                 }
-
-                final success = await BankService.transfer(amount, accountId);
-
-                Navigator.pop(context);
-
-                if (!success) {
-                  _showMessage('Insufficient balance');
-                }
-
-                _loadData();
-              },
-              child: Text(
-                'Send',
-                style: AppTextStyles.body.copyWith(color: AppColors.primary),
-              ),
-            ),
-          ],
+                if (!mounted) return;
+                _showMessage(_mapFailureMessage(failure));
+            }
+          },
         );
       },
     );
   }
 
+  String _mapFailureMessage(BankingFailure failure) {
+    return BankingFailureMessageMapper.forDashboard(failure);
+  }
+
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.surface,
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          message,
-          style: AppTextStyles.body.copyWith(color: AppColors.textPrimary),
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Widget _buildHeader({required String title, required String subtitle}) {
+    final glassTheme =
+        Theme.of(context).extension<AppGlassTheme>() ?? AppGlassTheme.standard;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        GlassContainer(
+          padding: const EdgeInsets.all(10),
+          borderRadius: BorderRadius.circular(14),
+          borderColor: glassTheme.glassHighlightBorder,
+          child: const Icon(
+            Icons.account_balance_rounded,
+            color: AppColors.primary,
+            size: 22,
+          ),
         ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                title,
+                style: AppTextStyles.appTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: AppTextStyles.bodySecondary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        GlassContainer(
+          borderRadius: BorderRadius.circular(14),
+          borderColor: glassTheme.glassHighlightBorder,
+          child: IconButton(
+            icon: const Icon(Icons.logout),
+            color: AppColors.textPrimary,
+            tooltip: 'Logout',
+            onPressed: _logout,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTransactionsSliver() {
+    if (_isLoading) {
+      return const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_transactions.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: const Icon(
+                    Icons.receipt_long_outlined,
+                    size: 28,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'No transactions yet',
+                  style: AppTextStyles.bodySecondary,
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+      sliver: SliverList.builder(
+        itemCount: _transactions.length,
+        itemBuilder: (context, index) {
+          return TransactionListTile(transaction: _transactions[index]);
+        },
+      ),
+    );
+  }
+
+  Widget _buildHomeTab(BankAccount? currentAccount) {
+    return SafeArea(
+      bottom: false,
+      child: CustomScrollView(
+        slivers: <Widget>[
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const SizedBox(height: 16),
+                  _buildHeader(title: 'Nova Bank', subtitle: 'Welcome back'),
+                  const SizedBox(height: 24),
+                  BalanceHeroCard(
+                    account: currentAccount,
+                    isLoading: _isLoading,
+                    errorMessage: _accountError,
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: ActionTileButton(
+                          title: 'Deposit',
+                          icon: Icons.arrow_downward_rounded,
+                          onTap: () {
+                            _showAmountDialog(
+                              title: 'Deposit',
+                              isDeposit: true,
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ActionTileButton(
+                          title: 'Withdraw',
+                          icon: Icons.arrow_upward_rounded,
+                          onTap: () {
+                            _showAmountDialog(
+                              title: 'Withdraw',
+                              isDeposit: false,
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ActionTileButton(
+                          title: 'Transfer',
+                          icon: Icons.swap_horiz_rounded,
+                          onTap: _showTransferDialog,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 28),
+                  Text(
+                    'Recent Transactions',
+                    style: AppTextStyles.sectionTitle,
+                  ),
+                  const SizedBox(height: 16),
+                ],
+              ),
+            ),
+          ),
+          _buildTransactionsSliver(),
+        ],
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final balance = account?['balance'] ?? 0;
-    final accountId = account?['accountId'] ?? 'NB-000000';
+    final currentAccount = _account;
+    final glassTheme =
+        Theme.of(context).extension<AppGlassTheme>() ?? AppGlassTheme.standard;
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 20),
-
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Nova Bank', style: AppTextStyles.appTitle),
-                  IconButton(
-                    icon: const Icon(Icons.logout),
-                    color: AppColors.textPrimary,
-                    onPressed: _logout,
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 6),
-
-              Text('Welcome back', style: AppTextStyles.bodySecondary),
-
-              const SizedBox(height: 30),
-
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppColors.border),
+      body: AmbientBackground(
+        child: IndexedStack(
+          index: _selectedIndex,
+          children: <Widget>[
+            _buildHomeTab(currentAccount),
+            ActivityTabView(
+              transactions: _transactions,
+              isLoading: _isLoading,
+              onLogout: _logout,
+            ),
+            AccountTabView(
+              account: currentAccount,
+              isLoading: _isLoading,
+              errorMessage: _accountError,
+              onLogout: _logout,
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.glassSurfaceElevated,
+          border: Border(top: BorderSide(color: glassTheme.glassBorder)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: NavigationBar(
+            selectedIndex: _selectedIndex,
+            backgroundColor: Colors.transparent,
+            indicatorColor: AppColors.secondary,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            onDestinationSelected: (index) {
+              setState(() {
+                _selectedIndex = index;
+              });
+            },
+            destinations: const <NavigationDestination>[
+              NavigationDestination(
+                icon: Icon(Icons.home_outlined, color: AppColors.textSecondary),
+                selectedIcon: Icon(
+                  Icons.home_rounded,
+                  color: AppColors.onSecondary,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Current Balance', style: AppTextStyles.bodySecondary),
-                    const SizedBox(height: 12),
-                    Text(
-                      '\$${balance.toString()}',
-                      style: AppTextStyles.appTitle,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Account ID: $accountId',
-                      style: AppTextStyles.bodySecondary,
-                    ),
-                  ],
+                label: 'Home',
+              ),
+              NavigationDestination(
+                icon: Icon(
+                  Icons.receipt_long_rounded,
+                  color: AppColors.textSecondary,
                 ),
+                selectedIcon: Icon(
+                  Icons.receipt_long_rounded,
+                  color: AppColors.onSecondary,
+                ),
+                label: 'Activity',
               ),
-
-              const SizedBox(height: 30),
-
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _ActionButton(
-                    icon: Icons.arrow_downward,
-                    text: 'Deposit',
-                    onTap: () {
-                      _showAmountDialog(
-                        title: 'Deposit',
-                        onDeposit: BankService.deposit,
-                        onWithdraw: null,
-                      );
-                    },
-                  ),
-                  _ActionButton(
-                    icon: Icons.arrow_upward,
-                    text: 'Withdraw',
-                    onTap: () {
-                      _showAmountDialog(
-                        title: 'Withdraw',
-                        onDeposit: null,
-                        onWithdraw: BankService.withdraw,
-                      );
-                    },
-                  ),
-                  _ActionButton(
-                    icon: Icons.swap_horiz,
-                    text: 'Transfer',
-                    onTap: _showTransferDialog,
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 30),
-
-              Text('Recent Transactions', style: AppTextStyles.screenTitle),
-
-              const SizedBox(height: 16),
-
-              Expanded(
-                child: transactions.isEmpty
-                    ? Center(
-                        child: Text(
-                          'No transactions yet',
-                          style: AppTextStyles.bodySecondary,
-                        ),
-                      )
-                    : ListView.builder(
-                        itemCount: transactions.length,
-                        itemBuilder: (context, index) {
-                          final tx =
-                              transactions[transactions.length - 1 - index];
-
-                          final type = tx['type'];
-                          final amount = tx['amount'];
-                          final toAccount = tx['to'];
-
-                          final isDeposit = type == 'Deposit';
-
-                          String title;
-
-                          if (type == 'Transfer' && toAccount != null) {
-                            title = 'Transfer → $toAccount';
-                          } else {
-                            title = type;
-                          }
-
-                          return _TransactionItem(
-                            title: title,
-                            amount: isDeposit ? '+$amount' : '-$amount',
-                            color: isDeposit ? Colors.green : Colors.red,
-                            icon: isDeposit
-                                ? Icons.arrow_downward
-                                : Icons.arrow_upward,
-                          );
-                        },
-                      ),
+              NavigationDestination(
+                icon: Icon(
+                  Icons.person_outline_rounded,
+                  color: AppColors.textSecondary,
+                ),
+                selectedIcon: Icon(
+                  Icons.person_rounded,
+                  color: AppColors.onSecondary,
+                ),
+                label: 'Account',
               ),
             ],
           ),
@@ -346,72 +523,205 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 }
 
-class _ActionButton extends StatelessWidget {
-  final IconData icon;
-  final String text;
-  final VoidCallback onTap;
+class _AmountDialog extends StatefulWidget {
+  final String title;
+  final Future<void> Function(String rawAmount) onConfirm;
 
-  const _ActionButton({
-    required this.icon,
-    required this.text,
-    required this.onTap,
-  });
+  const _AmountDialog({required this.title, required this.onConfirm});
+
+  @override
+  State<_AmountDialog> createState() => _AmountDialogState();
+}
+
+class _AmountDialogState extends State<_AmountDialog> {
+  late final TextEditingController _controller;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleConfirm() async {
+    if (_isSubmitting) return;
+    setState(() {
+      _isSubmitting = true;
+    });
+    try {
+      await widget.onConfirm(_controller.text);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 100,
-        padding: const EdgeInsets.symmetric(vertical: 16),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: AppColors.textPrimary),
-            const SizedBox(height: 6),
-            Text(text, style: AppTextStyles.body),
-          ],
+    return AlertDialog(
+      title: Text(widget.title, style: AppTextStyles.sectionTitle),
+      content: SingleChildScrollView(
+        child: TextField(
+          controller: _controller,
+          enabled: !_isSubmitting,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          style: AppTextStyles.body,
+          decoration: const InputDecoration(
+            hintText: 'Enter amount',
+            fillColor: AppColors.background,
+          ),
         ),
       ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+          child: Text('Cancel', style: AppTextStyles.bodySecondary),
+        ),
+        ElevatedButton(
+          onPressed: _isSubmitting ? null : _handleConfirm,
+          style: ElevatedButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (_isSubmitting) ...<Widget>[
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              const Text('Confirm'),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
-class _TransactionItem extends StatelessWidget {
-  final String title;
-  final String amount;
-  final Color color;
-  final IconData icon;
+class _TransferDialog extends StatefulWidget {
+  final Future<void> Function(String rawRecipientId, String rawAmount) onSend;
 
-  const _TransactionItem({
-    required this.title,
-    required this.amount,
-    required this.color,
-    required this.icon,
-  });
+  const _TransferDialog({required this.onSend});
+
+  @override
+  State<_TransferDialog> createState() => _TransferDialogState();
+}
+
+class _TransferDialogState extends State<_TransferDialog> {
+  late final TextEditingController _accountController;
+  late final TextEditingController _amountController;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _accountController = TextEditingController();
+    _amountController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _accountController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSend() async {
+    if (_isSubmitting) return;
+    setState(() {
+      _isSubmitting = true;
+    });
+    try {
+      await widget.onSend(_accountController.text, _amountController.text);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+    return AlertDialog(
+      title: Text('Transfer', style: AppTextStyles.sectionTitle),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            TextField(
+              controller: _accountController,
+              enabled: !_isSubmitting,
+              style: AppTextStyles.body,
+              decoration: const InputDecoration(
+                hintText: 'Account ID',
+                fillColor: AppColors.background,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _amountController,
+              enabled: !_isSubmitting,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              style: AppTextStyles.body,
+              decoration: const InputDecoration(
+                hintText: 'Amount',
+                fillColor: AppColors.background,
+              ),
+            ),
+          ],
+        ),
       ),
-      child: Row(
-        children: [
-          Icon(icon, color: color),
-          const SizedBox(width: 14),
-          Expanded(child: Text(title, style: AppTextStyles.body)),
-          Text(amount, style: AppTextStyles.body.copyWith(color: color)),
-        ],
-      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+          child: Text('Cancel', style: AppTextStyles.bodySecondary),
+        ),
+        ElevatedButton(
+          onPressed: _isSubmitting ? null : _handleSend,
+          style: ElevatedButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (_isSubmitting) ...<Widget>[
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              const Text('Send'),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

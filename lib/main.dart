@@ -1,10 +1,17 @@
-import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'app/app.dart';
 import 'app/app_initializer.dart';
+import 'app/providers/banking_providers.dart';
 
-Future<void> main() async{
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await AppInitializer.init();
+  final api = await AppInitializer.init();
   runApp(
-    const NovaBankApp());
+    ProviderScope(
+      overrides: [mockBankingApiProvider.overrideWithValue(api)],
+      child: const NovaBankApp(),
+    ),
+  );
 }
