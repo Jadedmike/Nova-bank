@@ -1,0 +1,831 @@
+import 'package:hive/hive.dart';
+
+import '../../core/domain/entities/bank_account.dart';
+import '../../core/domain/entities/bank_transaction.dart';
+import '../../core/domain/entities/transfer_receipt.dart';
+import '../../core/domain/entities/user.dart';
+import '../../core/domain/money.dart';
+import '../../core/errors/banking_failure.dart';
+import '../../core/errors/result.dart';
+import '../../core/utils/account_id_generator.dart';
+import '../../core/utils/hash_helper.dart';
+import '../../core/utils/validators.dart';
+import 'mock_bank_store.dart';
+
+/// Clock callback providing timestamps for ledger records and receipts.
+typedef Clock = DateTime Function();
+
+/// Generator callback creating candidate account IDs.
+typedef AccountIdGeneratorFn = String Function();
+
+/// Generator callback creating unique entity IDs for a given [prefix].
+typedef EntityIdGeneratorFn = String Function(String prefix);
+
+/// Simulated persistent banking API backed by [MockBankStore].
+///
+/// Security note:
+/// This class simulates multi-user authentication, session ownership, and
+/// double-entry transfers for portfolio/demo usage. It reuses
+/// [HashHelper.hashPassword] (unsalted SHA-256) strictly for local simulation,
+/// which is NOT production-grade password storage; real deployments must verify
+/// credentials server-side using a salted memory-hard KDF (e.g., Argon2id).
+class MockBankingApi {
+  static const int _maxIdGenerationAttempts = 128;
+
+  final MockBankStore _store;
+  final Clock _clock;
+  final AccountIdGeneratorFn _accountIdGenerator;
+  final EntityIdGeneratorFn? _idGenerator;
+
+  int _sequence = 0;
+
+  /// Creates a [MockBankingApi] over [store] with optional injectable [clock],
+  /// [accountIdGenerator], and [idGenerator] for deterministic testing.
+  MockBankingApi({
+    required MockBankStore store,
+    Clock? clock,
+    AccountIdGeneratorFn? accountIdGenerator,
+    EntityIdGeneratorFn? idGenerator,
+  }) : _store = store,
+       _clock = clock ?? _defaultUtcClock,
+       _accountIdGenerator = accountIdGenerator ?? AccountIdGenerator.generate,
+       _idGenerator = idGenerator;
+
+  static DateTime _defaultUtcClock() => DateTime.now().toUtc();
+
+  String _nextEntityId(String prefix) {
+    final customGenerator = _idGenerator;
+    if (customGenerator != null) {
+      return customGenerator(prefix);
+    }
+    _sequence += 1;
+    return '$prefix-${_clock().microsecondsSinceEpoch}-$_sequence';
+  }
+
+  /// Ensures the underlying [MockBankStore] is initialized and demo data is
+  /// seeded.
+  Future<Result<void>> initialize() {
+    return _guard<void>('initialize', () async {
+      await _store.initialize();
+      return Result.voidSuccess;
+    });
+  }
+
+  /// Returns whether at least one user has registered (excluding the seeded
+  /// system demo recipient account).
+  Future<Result<bool>> hasRegisteredUsers() {
+    return _guard<bool>('has_registered_users', () async {
+      final state = await _store.readState();
+      final users = state['users'] as Map<String, dynamic>;
+      return Success<bool>(users.isNotEmpty);
+    });
+  }
+
+  /// Returns the currently authenticated [User], or `null` if no valid session
+  /// is active.
+  Future<Result<User?>> getCurrentUser() {
+    return _guard<User?>('get_current_user', () async {
+      final state = await _store.readState();
+      final sessionUserId = _resolveAuthenticatedUserId(state);
+      if (sessionUserId == null) {
+        return const Success<User?>(null);
+      }
+
+      final users = state['users'] as Map<String, dynamic>;
+      final rawUser = users[sessionUserId] as Map<String, dynamic>;
+      return Success<User?>(_decodeUser(rawUser));
+    });
+  }
+
+  /// Registers a new user with unique case-insensitive [username], creates
+  /// their initial [BankAccount], and activates their session.
+  Future<Result<User>> register({
+    required String username,
+    required String password,
+  }) {
+    return _guard<User>('register', () async {
+      final validationFailure = _validateCredentials(username, password);
+      if (validationFailure != null) {
+        return Failure<User>(validationFailure);
+      }
+
+      final trimmedUsername = username.trim();
+      final normalizedUsername = trimmedUsername.toLowerCase();
+
+      return _store.update<Result<User>>((state) {
+        final users = state['users'] as Map<String, dynamic>;
+        final accounts = state['accounts'] as Map<String, dynamic>;
+        final transactionsByAccount =
+            state['transactionsByAccount'] as Map<String, dynamic>;
+
+        final duplicateExists = users.values.any((entry) {
+          final userMap = entry as Map<String, dynamic>;
+          return userMap['normalizedUsername'] == normalizedUsername;
+        });
+
+        if (duplicateExists) {
+          return (
+            nextState: null,
+            result: const Failure<User>(
+              ConflictFailure(resource: 'user', code: 'duplicate_username'),
+            ),
+          );
+        }
+
+        final userId = _nextUniqueMapKey('usr', users);
+        final accountId = _nextUniqueAccountId(accounts);
+
+        // NOTE: Unsalted SHA-256 via HashHelper is for local simulation only.
+        final passwordHash = HashHelper.hashPassword(password);
+
+        users[userId] = <String, dynamic>{
+          'id': userId,
+          'username': trimmedUsername,
+          'normalizedUsername': normalizedUsername,
+          'passwordHash': passwordHash,
+        };
+
+        final initialBalance = _store.config.initialUserBalance;
+        accounts[accountId] = <String, dynamic>{
+          'id': accountId,
+          'ownerUserId': userId,
+          'balanceMinorUnits': initialBalance.minorUnits,
+          'currencyCode': initialBalance.currencyCode,
+          'fractionalDigits': initialBalance.fractionalDigits,
+        };
+        transactionsByAccount[accountId] = <dynamic>[];
+        state['activeSessionUserId'] = userId;
+
+        return (
+          nextState: state,
+          result: Success<User>(User(id: userId, username: trimmedUsername)),
+        );
+      });
+    });
+  }
+
+  /// Authenticates an existing user by case-insensitive trimmed [username] and
+  /// [password], activating their session.
+  Future<Result<User>> login({
+    required String username,
+    required String password,
+  }) {
+    return _guard<User>('login', () async {
+      final validationFailure = _validateCredentials(username, password);
+      if (validationFailure != null) {
+        return Failure<User>(validationFailure);
+      }
+
+      final normalizedUsername = username.trim().toLowerCase();
+      final enteredHash = HashHelper.hashPassword(password);
+
+      return _store.update<Result<User>>((state) {
+        final users = state['users'] as Map<String, dynamic>;
+        Map<String, dynamic>? matchedUser;
+
+        for (final entry in users.values) {
+          final userMap = entry as Map<String, dynamic>;
+          if (userMap['normalizedUsername'] == normalizedUsername) {
+            matchedUser = userMap;
+            break;
+          }
+        }
+
+        if (matchedUser == null || matchedUser['passwordHash'] != enteredHash) {
+          return (
+            nextState: null,
+            result: const Failure<User>(
+              UnauthenticatedFailure(code: 'invalid_credentials'),
+            ),
+          );
+        }
+
+        final user = _decodeUser(matchedUser);
+        state['activeSessionUserId'] = user.id;
+
+        return (nextState: state, result: Success<User>(user));
+      });
+    });
+  }
+
+  /// Clears the active session while keeping registered users and accounts
+  /// persisted.
+  Future<Result<void>> logout() {
+    return _guard<void>('logout', () async {
+      return _store.update<Result<void>>((state) {
+        if (state['activeSessionUserId'] == null) {
+          return (nextState: null, result: Result.voidSuccess);
+        }
+        state['activeSessionUserId'] = null;
+        return (nextState: state, result: Result.voidSuccess);
+      });
+    });
+  }
+
+  /// Returns the [BankAccount] owned by the active authenticated user.
+  Future<Result<BankAccount?>> getCurrentAccount() {
+    return _guard<BankAccount?>('get_current_account', () async {
+      final state = await _store.readState();
+      final sessionUserId = _resolveAuthenticatedUserId(state);
+      if (sessionUserId == null) {
+        return const Failure<BankAccount?>(
+          UnauthenticatedFailure(code: 'session_required'),
+        );
+      }
+
+      final accountMap = _findAccountByOwner(state, sessionUserId);
+      if (accountMap == null) {
+        return Failure<BankAccount?>(
+          NotFoundFailure(resource: 'account', identifier: sessionUserId),
+        );
+      }
+
+      return Success<BankAccount?>(_decodeAccount(accountMap));
+    });
+  }
+
+  /// Deposits a strictly positive [amount] into the active user's account and
+  /// appends a deposit transaction in the same state snapshot.
+  Future<Result<BankAccount>> deposit({required Money amount}) {
+    return _guard<BankAccount>('deposit', () async {
+      return _store.update<Result<BankAccount>>((state) {
+        final sessionUserId = _resolveAuthenticatedUserId(state);
+        if (sessionUserId == null) {
+          return (
+            nextState: null,
+            result: const Failure<BankAccount>(
+              UnauthenticatedFailure(code: 'session_required'),
+            ),
+          );
+        }
+
+        if (!amount.isPositive) {
+          return (
+            nextState: null,
+            result: const Failure<BankAccount>(
+              ValidationFailure(field: 'amount', code: 'non_positive'),
+            ),
+          );
+        }
+
+        final accountMap = _findAccountByOwner(state, sessionUserId);
+        if (accountMap == null) {
+          return (
+            nextState: null,
+            result: Failure<BankAccount>(
+              NotFoundFailure(resource: 'account', identifier: sessionUserId),
+            ),
+          );
+        }
+
+        final account = _decodeAccount(accountMap);
+        if (!_hasMatchingCurrency(amount, account.balance)) {
+          return (
+            nextState: null,
+            result: const Failure<BankAccount>(
+              ValidationFailure(
+                field: 'currencyCode',
+                code: 'currency_mismatch',
+              ),
+            ),
+          );
+        }
+
+        final Money updatedBalance;
+        try {
+          updatedBalance = account.balance.add(amount);
+        } on RangeError {
+          return (
+            nextState: null,
+            result: const Failure<BankAccount>(
+              ValidationFailure(field: 'amount', code: 'overflow'),
+            ),
+          );
+        }
+
+        final now = _clock().toUtc();
+        final txId = _nextTransactionId(state);
+        final transaction = BankTransaction(
+          id: txId,
+          accountId: account.id,
+          type: BankTransactionType.deposit,
+          amount: amount,
+          createdAt: now,
+          description: 'Deposit',
+        );
+
+        final updatedAccount = BankAccount(
+          id: account.id,
+          ownerUserId: account.ownerUserId,
+          balance: updatedBalance,
+        );
+
+        accountMap['balanceMinorUnits'] = updatedBalance.minorUnits;
+        _appendTransactionRecord(state, transaction);
+
+        return (nextState: state, result: Success<BankAccount>(updatedAccount));
+      });
+    });
+  }
+
+  /// Withdraws a strictly positive [amount] from the active user's account when
+  /// funds are sufficient, recording the withdrawal in the same snapshot.
+  Future<Result<BankAccount>> withdraw({required Money amount}) {
+    return _guard<BankAccount>('withdraw', () async {
+      return _store.update<Result<BankAccount>>((state) {
+        final sessionUserId = _resolveAuthenticatedUserId(state);
+        if (sessionUserId == null) {
+          return (
+            nextState: null,
+            result: const Failure<BankAccount>(
+              UnauthenticatedFailure(code: 'session_required'),
+            ),
+          );
+        }
+
+        if (!amount.isPositive) {
+          return (
+            nextState: null,
+            result: const Failure<BankAccount>(
+              ValidationFailure(field: 'amount', code: 'non_positive'),
+            ),
+          );
+        }
+
+        final accountMap = _findAccountByOwner(state, sessionUserId);
+        if (accountMap == null) {
+          return (
+            nextState: null,
+            result: Failure<BankAccount>(
+              NotFoundFailure(resource: 'account', identifier: sessionUserId),
+            ),
+          );
+        }
+
+        final account = _decodeAccount(accountMap);
+        if (!_hasMatchingCurrency(amount, account.balance)) {
+          return (
+            nextState: null,
+            result: const Failure<BankAccount>(
+              ValidationFailure(
+                field: 'currencyCode',
+                code: 'currency_mismatch',
+              ),
+            ),
+          );
+        }
+
+        if (amount.minorUnits > account.balance.minorUnits) {
+          return (
+            nextState: null,
+            result: Failure<BankAccount>(
+              InsufficientFundsFailure(
+                requiredAmount: amount,
+                availableAmount: account.balance,
+              ),
+            ),
+          );
+        }
+
+        final updatedBalance = account.balance.subtract(amount);
+        final now = _clock().toUtc();
+        final txId = _nextTransactionId(state);
+        final transaction = BankTransaction(
+          id: txId,
+          accountId: account.id,
+          type: BankTransactionType.withdrawal,
+          amount: amount,
+          createdAt: now,
+          description: 'Withdrawal',
+        );
+
+        final updatedAccount = BankAccount(
+          id: account.id,
+          ownerUserId: account.ownerUserId,
+          balance: updatedBalance,
+        );
+
+        accountMap['balanceMinorUnits'] = updatedBalance.minorUnits;
+        _appendTransactionRecord(state, transaction);
+
+        return (nextState: state, result: Success<BankAccount>(updatedAccount));
+      });
+    });
+  }
+
+  /// Atomically transfers [amount] from the active user's account to
+  /// [recipientAccountId], updating both balances, both transaction ledgers,
+  /// and transfer receipts in one state snapshot.
+  Future<Result<TransferReceipt>> transfer({
+    required String recipientAccountId,
+    required Money amount,
+  }) {
+    return _guard<TransferReceipt>('transfer', () async {
+      final trimmedRecipientId = recipientAccountId.trim();
+
+      return _store.update<Result<TransferReceipt>>((state) {
+        final sessionUserId = _resolveAuthenticatedUserId(state);
+        if (sessionUserId == null) {
+          return (
+            nextState: null,
+            result: const Failure<TransferReceipt>(
+              UnauthenticatedFailure(code: 'session_required'),
+            ),
+          );
+        }
+
+        if (trimmedRecipientId.isEmpty) {
+          return (
+            nextState: null,
+            result: const Failure<TransferReceipt>(
+              ValidationFailure(field: 'recipientAccountId', code: 'empty'),
+            ),
+          );
+        }
+
+        if (!amount.isPositive) {
+          return (
+            nextState: null,
+            result: const Failure<TransferReceipt>(
+              ValidationFailure(field: 'amount', code: 'non_positive'),
+            ),
+          );
+        }
+
+        final senderMap = _findAccountByOwner(state, sessionUserId);
+        if (senderMap == null) {
+          return (
+            nextState: null,
+            result: Failure<TransferReceipt>(
+              NotFoundFailure(resource: 'account', identifier: sessionUserId),
+            ),
+          );
+        }
+
+        final sender = _decodeAccount(senderMap);
+        if (trimmedRecipientId == sender.id) {
+          return (
+            nextState: null,
+            result: const Failure<TransferReceipt>(
+              ConflictFailure(resource: 'transfer', code: 'self_transfer'),
+            ),
+          );
+        }
+
+        final accounts = state['accounts'] as Map<String, dynamic>;
+        final recipientMap =
+            accounts[trimmedRecipientId] as Map<String, dynamic>?;
+        if (recipientMap == null) {
+          return (
+            nextState: null,
+            result: Failure<TransferReceipt>(
+              NotFoundFailure(
+                resource: 'recipient_account',
+                identifier: trimmedRecipientId,
+              ),
+            ),
+          );
+        }
+
+        final recipient = _decodeAccount(recipientMap);
+        if (!_hasMatchingCurrency(amount, sender.balance) ||
+            !_hasMatchingCurrency(amount, recipient.balance)) {
+          return (
+            nextState: null,
+            result: const Failure<TransferReceipt>(
+              ValidationFailure(
+                field: 'currencyCode',
+                code: 'currency_mismatch',
+              ),
+            ),
+          );
+        }
+
+        if (amount.minorUnits > sender.balance.minorUnits) {
+          return (
+            nextState: null,
+            result: Failure<TransferReceipt>(
+              InsufficientFundsFailure(
+                requiredAmount: amount,
+                availableAmount: sender.balance,
+              ),
+            ),
+          );
+        }
+
+        final Money newRecipientBalance;
+        try {
+          newRecipientBalance = recipient.balance.add(amount);
+        } on RangeError {
+          return (
+            nextState: null,
+            result: const Failure<TransferReceipt>(
+              ValidationFailure(field: 'amount', code: 'overflow'),
+            ),
+          );
+        }
+
+        final newSenderBalance = sender.balance.subtract(amount);
+        final now = _clock().toUtc();
+
+        final receipts = state['transferReceipts'] as Map<String, dynamic>;
+        final transferId = _nextUniqueMapKey('trf', receipts);
+        final senderTxId = _nextTransactionId(state);
+        final recipientTxId = _nextTransactionId(
+          state,
+          excluding: <String>{senderTxId},
+        );
+
+        final debitTx = BankTransaction(
+          id: senderTxId,
+          accountId: sender.id,
+          type: BankTransactionType.transferDebit,
+          amount: amount,
+          createdAt: now,
+          description: 'Transfer to ${recipient.id}',
+        );
+
+        final creditTx = BankTransaction(
+          id: recipientTxId,
+          accountId: recipient.id,
+          type: BankTransactionType.transferCredit,
+          amount: amount,
+          createdAt: now,
+          description: 'Transfer from ${sender.id}',
+        );
+
+        final receipt = TransferReceipt(
+          transferId: transferId,
+          senderAccountId: sender.id,
+          recipientAccountId: recipient.id,
+          senderTransactionId: senderTxId,
+          recipientTransactionId: recipientTxId,
+          amount: amount,
+          createdAt: now,
+        );
+
+        senderMap['balanceMinorUnits'] = newSenderBalance.minorUnits;
+        recipientMap['balanceMinorUnits'] = newRecipientBalance.minorUnits;
+        _appendTransactionRecord(state, debitTx);
+        _appendTransactionRecord(state, creditTx);
+        receipts[transferId] = <String, dynamic>{
+          'transferId': receipt.transferId,
+          'senderAccountId': receipt.senderAccountId,
+          'recipientAccountId': receipt.recipientAccountId,
+          'senderTransactionId': receipt.senderTransactionId,
+          'recipientTransactionId': receipt.recipientTransactionId,
+          'amountMinorUnits': receipt.amount.minorUnits,
+          'currencyCode': receipt.amount.currencyCode,
+          'fractionalDigits': receipt.amount.fractionalDigits,
+          'createdAtIso': receipt.createdAt.toIso8601String(),
+        };
+
+        return (nextState: state, result: Success<TransferReceipt>(receipt));
+      });
+    });
+  }
+
+  /// Returns newest-first [BankTransaction] entities for [accountId] after
+  /// verifying that the active user owns the requested account.
+  Future<Result<List<BankTransaction>>> getTransactions({
+    required String accountId,
+  }) {
+    return _guard<List<BankTransaction>>('get_transactions', () async {
+      final state = await _store.readState();
+      final sessionUserId = _resolveAuthenticatedUserId(state);
+      if (sessionUserId == null) {
+        return const Failure<List<BankTransaction>>(
+          UnauthenticatedFailure(code: 'session_required'),
+        );
+      }
+
+      final trimmedAccountId = accountId.trim();
+      if (trimmedAccountId.isEmpty) {
+        return const Failure<List<BankTransaction>>(
+          ValidationFailure(field: 'accountId', code: 'empty'),
+        );
+      }
+
+      final accounts = state['accounts'] as Map<String, dynamic>;
+      final accountMap = accounts[trimmedAccountId] as Map<String, dynamic>?;
+      if (accountMap == null) {
+        return Failure<List<BankTransaction>>(
+          NotFoundFailure(resource: 'account', identifier: trimmedAccountId),
+        );
+      }
+
+      if (accountMap['ownerUserId'] != sessionUserId) {
+        return const Failure<List<BankTransaction>>(
+          UnauthorizedFailure(resource: 'transactions', action: 'read'),
+        );
+      }
+
+      final transactionsByAccount =
+          state['transactionsByAccount'] as Map<String, dynamic>;
+      final rawList =
+          transactionsByAccount[trimmedAccountId] as List<dynamic>? ??
+          const <dynamic>[];
+
+      final indexed = <({int index, BankTransaction tx})>[];
+      for (var i = 0; i < rawList.length; i++) {
+        indexed.add((
+          index: i,
+          tx: _decodeTransaction(rawList[i] as Map<String, dynamic>),
+        ));
+      }
+
+      // Sort newest-first; tie-break by reverse insertion order when timestamps match.
+      indexed.sort((a, b) {
+        final dateComparison = b.tx.createdAt.compareTo(a.tx.createdAt);
+        if (dateComparison != 0) {
+          return dateComparison;
+        }
+        return b.index.compareTo(a.index);
+      });
+
+      return Success<List<BankTransaction>>(
+        List<BankTransaction>.unmodifiable(indexed.map((entry) => entry.tx)),
+      );
+    });
+  }
+
+  /// Resolves the active session user ID only if it exists and references an
+  /// actual registered user in `state['users']`.
+  String? _resolveAuthenticatedUserId(Map<String, dynamic> state) {
+    final sessionUserId = state['activeSessionUserId'] as String?;
+    if (sessionUserId == null) {
+      return null;
+    }
+
+    final users = state['users'] as Map<String, dynamic>;
+    if (!users.containsKey(sessionUserId)) {
+      return null;
+    }
+
+    return sessionUserId;
+  }
+
+  Future<Result<T>> _guard<T>(
+    String operation,
+    Future<Result<T>> Function() action,
+  ) async {
+    try {
+      return await action();
+    } on MockBankStorageException catch (error) {
+      return Failure<T>(StorageFailure(operation: operation, cause: error));
+    } on HiveError catch (error) {
+      return Failure<T>(StorageFailure(operation: operation, cause: error));
+    } catch (error, stackTrace) {
+      return Failure<T>(
+        UnexpectedFailure(cause: error, stackTrace: stackTrace),
+      );
+    }
+  }
+
+  ValidationFailure? _validateCredentials(String username, String password) {
+    final usernameError = Validators.validateUsername(username);
+    if (usernameError != null) {
+      final trimmed = username.trim();
+      final String code;
+      if (trimmed.isEmpty) {
+        code = 'empty';
+      } else if (trimmed.length < 3) {
+        code = 'too_short';
+      } else {
+        code = 'invalid';
+      }
+      return ValidationFailure(field: 'username', code: code);
+    }
+
+    final passwordError = Validators.validatePassword(password);
+    if (passwordError != null) {
+      final String code;
+      if (password.isEmpty) {
+        code = 'empty';
+      } else if (password.length < 6) {
+        code = 'too_short';
+      } else {
+        code = 'invalid';
+      }
+      return ValidationFailure(field: 'password', code: code);
+    }
+
+    return null;
+  }
+
+  String _nextUniqueAccountId(Map<String, dynamic> existingAccounts) {
+    for (var attempt = 0; attempt < _maxIdGenerationAttempts; attempt++) {
+      final candidate = _accountIdGenerator().trim();
+      if (candidate.isNotEmpty && !existingAccounts.containsKey(candidate)) {
+        return candidate;
+      }
+    }
+    throw StateError('Failed to generate a unique account ID.');
+  }
+
+  String _nextUniqueMapKey(String prefix, Map<String, dynamic> existing) {
+    for (var attempt = 0; attempt < _maxIdGenerationAttempts; attempt++) {
+      final candidate = _nextEntityId(prefix).trim();
+      if (candidate.isNotEmpty && !existing.containsKey(candidate)) {
+        return candidate;
+      }
+    }
+    throw StateError('Failed to generate a unique $prefix identifier.');
+  }
+
+  String _nextTransactionId(
+    Map<String, dynamic> state, {
+    Set<String> excluding = const {},
+  }) {
+    final transactionsByAccount =
+        state['transactionsByAccount'] as Map<String, dynamic>;
+    final existingIds = <String>{...excluding};
+    for (final rawList in transactionsByAccount.values) {
+      final accountRecords = rawList as List<dynamic>;
+      for (final raw in accountRecords) {
+        final map = raw as Map<String, dynamic>;
+        existingIds.add(map['id'] as String);
+      }
+    }
+
+    for (var attempt = 0; attempt < _maxIdGenerationAttempts; attempt++) {
+      final candidate = _nextEntityId('tx').trim();
+      if (candidate.isNotEmpty && !existingIds.contains(candidate)) {
+        return candidate;
+      }
+    }
+    throw StateError('Failed to generate a unique transaction identifier.');
+  }
+
+  Map<String, dynamic>? _findAccountByOwner(
+    Map<String, dynamic> state,
+    String ownerUserId,
+  ) {
+    final accounts = state['accounts'] as Map<String, dynamic>;
+    for (final entry in accounts.values) {
+      final accountMap = entry as Map<String, dynamic>;
+      if (accountMap['ownerUserId'] == ownerUserId) {
+        return accountMap;
+      }
+    }
+    return null;
+  }
+
+  bool _hasMatchingCurrency(Money a, Money b) {
+    return a.currencyCode == b.currencyCode &&
+        a.fractionalDigits == b.fractionalDigits;
+  }
+
+  void _appendTransactionRecord(
+    Map<String, dynamic> state,
+    BankTransaction transaction,
+  ) {
+    final transactionsByAccount =
+        state['transactionsByAccount'] as Map<String, dynamic>;
+    final list =
+        (transactionsByAccount[transaction.accountId] as List<dynamic>?) ??
+        <dynamic>[];
+    list.add(<String, dynamic>{
+      'id': transaction.id,
+      'accountId': transaction.accountId,
+      'type': transaction.type.name,
+      'amountMinorUnits': transaction.amount.minorUnits,
+      'currencyCode': transaction.amount.currencyCode,
+      'fractionalDigits': transaction.amount.fractionalDigits,
+      'createdAtIso': transaction.createdAt.toIso8601String(),
+      'description': transaction.description,
+    });
+    transactionsByAccount[transaction.accountId] = list;
+  }
+
+  User _decodeUser(Map<String, dynamic> map) {
+    return User(id: map['id'] as String, username: map['username'] as String);
+  }
+
+  BankAccount _decodeAccount(Map<String, dynamic> map) {
+    return BankAccount(
+      id: map['id'] as String,
+      ownerUserId: map['ownerUserId'] as String,
+      balance: Money.fromMinorUnits(
+        map['balanceMinorUnits'] as int,
+        currencyCode: map['currencyCode'] as String,
+        fractionalDigits: map['fractionalDigits'] as int?,
+      ),
+    );
+  }
+
+  BankTransaction _decodeTransaction(Map<String, dynamic> map) {
+    return BankTransaction(
+      id: map['id'] as String,
+      accountId: map['accountId'] as String,
+      type: BankTransactionType.values.byName(map['type'] as String),
+      amount: Money.fromMinorUnits(
+        map['amountMinorUnits'] as int,
+        currencyCode: map['currencyCode'] as String,
+        fractionalDigits: map['fractionalDigits'] as int?,
+      ),
+      createdAt: DateTime.parse(map['createdAtIso'] as String),
+      description: map['description'] as String?,
+    );
+  }
+}

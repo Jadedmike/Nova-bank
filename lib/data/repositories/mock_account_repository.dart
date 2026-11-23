@@ -1,0 +1,46 @@
+import '../../core/domain/entities/bank_account.dart';
+import '../../core/domain/entities/transfer_receipt.dart';
+import '../../core/domain/money.dart';
+import '../../core/domain/repositories/account_repository.dart';
+import '../../core/errors/result.dart';
+import '../mock_backend/mock_banking_api.dart';
+
+/// Concrete [AccountRepository] backed by [MockBankingApi].
+///
+/// Delegates account lookup, deposits, withdrawals, and double-entry transfers
+/// directly to [MockBankingApi] without duplicating validation, currency checks,
+/// session authentication, ownership verification, balance arithmetic, or
+/// storage access. Application startup remains responsible for awaiting
+/// [MockBankingApi.initialize] before invoking repository operations.
+class MockAccountRepository implements AccountRepository {
+  final MockBankingApi _api;
+
+  /// Creates a [MockAccountRepository] delegating all operations to [api].
+  const MockAccountRepository({required MockBankingApi api}) : _api = api;
+
+  @override
+  Future<Result<BankAccount?>> getCurrentAccount() {
+    return _api.getCurrentAccount();
+  }
+
+  @override
+  Future<Result<BankAccount>> deposit({required Money amount}) {
+    return _api.deposit(amount: amount);
+  }
+
+  @override
+  Future<Result<BankAccount>> withdraw({required Money amount}) {
+    return _api.withdraw(amount: amount);
+  }
+
+  @override
+  Future<Result<TransferReceipt>> transfer({
+    required String recipientAccountId,
+    required Money amount,
+  }) {
+    return _api.transfer(
+      recipientAccountId: recipientAccountId,
+      amount: amount,
+    );
+  }
+}
