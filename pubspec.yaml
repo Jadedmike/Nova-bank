@@ -1,5 +1,5 @@
 name: bank_systm
-description: "A new Flutter project."
+description: "A Flutter banking simulation app built with Clean Architecture, Riverpod, and a persistent mock backend."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -34,7 +34,10 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
+  hive: ^2.2.3
   hive_flutter: ^1.1.0
+  material_ui: ^1.1.0
+  flutter_riverpod: ^3.5.0
 
 dev_dependencies:
   flutter_test:
