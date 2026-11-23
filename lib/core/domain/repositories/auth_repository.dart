@@ -1,0 +1,34 @@
+import '../../errors/result.dart';
+import '../entities/user.dart';
+
+/// Domain contract for user registration, credential authentication, and
+/// active session lifecycle.
+///
+/// Implementations must distinguish whether registered users exist in storage
+/// ([hasRegisteredUsers]) from whether a user currently holds an active
+/// authenticated session ([getCurrentUser]). Password handling belongs strictly
+/// in the data/backend layer and is never exposed in domain entities.
+abstract interface class AuthRepository {
+  /// Returns whether at least one registered user exists.
+  Future<Result<bool>> hasRegisteredUsers();
+
+  /// Returns the currently authenticated [User] for the active session, or
+  /// `null` when no session is active.
+  Future<Result<User?>> getCurrentUser();
+
+  /// Registers a new user, provisions their initial account, and starts an
+  /// authenticated session.
+  Future<Result<User>> register({
+    required String username,
+    required String password,
+  });
+
+  /// Authenticates an existing user and starts an active session.
+  Future<Result<User>> login({
+    required String username,
+    required String password,
+  });
+
+  /// Terminates the active session without erasing registered user accounts.
+  Future<Result<void>> logout();
+}
