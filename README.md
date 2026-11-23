@@ -152,10 +152,35 @@ Latest verified run: `flutter test` (**240 passing tests**, 0 failures) and `flu
 
 ## Screenshots
 
-No verified screenshots are currently committed in `docs/screenshots/`. Recommended captures for portfolio presentation:
-1. Splash screen
-2. Login screen
-3. Home Dashboard
-4. Activity tab
-5. Account tab
-6. Transfer dialog / confirmation flow
+<table>
+  <tr>
+    <td align="center">
+      <img src="pics/Splash%20Screen.png" alt="Nova Bank Splash Screen checking local session" width="220" /><br />
+      <sub><b>Splash Screen</b></sub>
+    </td>
+    <td align="center">
+      <img src="pics/Login%20Register.png" alt="Nova Bank Login Screen with frosted glass form card" width="220" /><br />
+      <sub><b>Login</b></sub>
+    </td>
+    <td align="center">
+      <img src="pics/Dashboard.png" alt="Nova Bank Home Dashboard showing USD 6,000.00 balance and quick actions" width="220" /><br />
+      <sub><b>Home Dashboard</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="pics/Transfer.png" alt="Nova Bank Transfer dialog over Home Dashboard" width="220" /><br />
+      <sub><b>Transfer Dialog</b></sub>
+    </td>
+    <td align="center">
+      <img src="pics/Activity.png" alt="Nova Bank Activity History showing outgoing USD 1,000.00 transfer" width="220" /><br />
+      <sub><b>Activity History</b></sub>
+    </td>
+    <td align="center">
+      <img src="pics/Account.png" alt="Nova Bank Account Overview showing Account ID, Owner ID, Currency, and Balance" width="220" /><br />
+      <sub><b>Account Overview</b></sub>
+    </td>
+  </tr>
+</table>
+
+> **Note:** The screenshots show both sides of a simulated transfer between two demo accounts in the local mock backend (not real banking operations). The Dashboard screenshot shows the recipient account after receiving `USD 1,000.00` (balance: `USD 6,000.00`), while the Transfer, Activity, and Account screenshots show the sender account after sending `USD 1,000.00` (balance: `USD 4,000.00`).
