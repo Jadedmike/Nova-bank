@@ -1,4 +1,5 @@
 import '../../errors/result.dart';
+import '../entities/registration_result.dart';
 import '../entities/user.dart';
 
 /// Domain contract for user registration, credential authentication, and
@@ -17,8 +18,9 @@ abstract interface class AuthRepository {
   Future<Result<User?>> getCurrentUser();
 
   /// Registers a new user by [email] and [password] (with optional [username]),
-  /// provisions their initial account, and starts an authenticated session.
-  Future<Result<User>> register({
+  /// returning either [RegistrationAuthenticated] when a session is active or
+  /// [RegistrationConfirmationRequired] when email confirmation is pending.
+  Future<Result<RegistrationResult>> register({
     required String email,
     required String password,
     String? username,

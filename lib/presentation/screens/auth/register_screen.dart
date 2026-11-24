@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/providers/banking_providers.dart';
-import '../../../core/domain/entities/user.dart';
+import '../../../core/domain/entities/registration_result.dart';
 import '../../../core/errors/result.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_glass_theme.dart';
@@ -74,11 +74,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       if (!mounted) return;
 
       switch (result) {
-        case Success<User>():
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const DashboardScreen()),
-          );
-        case Failure<User>(:final failure):
+        case Success<RegistrationResult>(:final value):
+          switch (value) {
+            case RegistrationAuthenticated():
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute(builder: (_) => const DashboardScreen()),
+              );
+            case RegistrationConfirmationRequired(:final email):
+              _showMessage(
+                'Check $email to confirm your account before logging in.',
+              );
+          }
+        case Failure<RegistrationResult>(:final failure):
           _showMessage(BankingFailureMessageMapper.forRegister(failure));
       }
     } finally {

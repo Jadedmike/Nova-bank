@@ -5,6 +5,7 @@ import 'package:bank_systm/app/app.dart';
 import 'package:bank_systm/app/providers/banking_providers.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
+import 'package:bank_systm/core/domain/entities/registration_result.dart';
 import 'package:bank_systm/core/domain/entities/transfer_receipt.dart';
 import 'package:bank_systm/core/domain/entities/user.dart';
 import 'package:bank_systm/core/domain/money.dart';
@@ -43,14 +44,14 @@ class _ControlledAuthRepository implements AuthRepository {
 
   Completer<Result<User?>>? pendingGetCurrentUser;
   Completer<Result<bool>>? pendingHasRegisteredUsers;
-  Completer<Result<User>>? pendingRegister;
+  Completer<Result<RegistrationResult>>? pendingRegister;
   Completer<Result<User>>? pendingLogin;
   Completer<Result<void>>? pendingLogout;
 
   Result<bool> hasRegisteredUsersResult = const Success<bool>(false);
   Result<User?> getCurrentUserResult = const Success<User?>(null);
-  Result<User> registerResult = Success<User>(
-    User(id: 'usr-1', username: 'Alice'),
+  Result<RegistrationResult> registerResult = Success<RegistrationResult>(
+    RegistrationAuthenticated(User(id: 'usr-1', username: 'Alice')),
   );
   Result<User> loginResult = Success<User>(
     User(id: 'usr-1', username: 'Alice'),
@@ -78,7 +79,7 @@ class _ControlledAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<Result<User>> register({
+  Future<Result<RegistrationResult>> register({
     required String email,
     required String password,
     String? username,
@@ -88,7 +89,7 @@ class _ControlledAuthRepository implements AuthRepository {
     if (pending != null) {
       return pending.future;
     }
-    return Future<Result<User>>.value(registerResult);
+    return Future<Result<RegistrationResult>>.value(registerResult);
   }
 
   @override
@@ -681,7 +682,7 @@ void main() {
       'repeated submissions while register is in flight do not create duplicate calls',
       (WidgetTester tester) async {
         await initTestBackend();
-        final completer = Completer<Result<User>>();
+        final completer = Completer<Result<RegistrationResult>>();
         final controlledAuth = _ControlledAuthRepository()
           ..pendingRegister = completer;
 
@@ -709,7 +710,7 @@ void main() {
         expect(controlledAuth.registerCalls, 1);
 
         completer.complete(
-          const Failure<User>(
+          const Failure<RegistrationResult>(
             ConflictFailure(resource: 'user', code: 'duplicate_email'),
           ),
         );
@@ -721,7 +722,7 @@ void main() {
       'toggles password visibility, configures TextInputAction, shows loading state, and navigates to LoginScreen',
       (WidgetTester tester) async {
         await initTestBackend();
-        final completer = Completer<Result<User>>();
+        final completer = Completer<Result<RegistrationResult>>();
         final controlledAuth = _ControlledAuthRepository()
           ..pendingRegister = completer;
 
@@ -772,7 +773,7 @@ void main() {
         );
 
         completer.complete(
-          const Failure<User>(
+          const Failure<RegistrationResult>(
             ConflictFailure(resource: 'user', code: 'duplicate_email'),
           ),
         );

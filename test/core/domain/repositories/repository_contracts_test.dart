@@ -1,5 +1,6 @@
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
+import 'package:bank_systm/core/domain/entities/registration_result.dart';
 import 'package:bank_systm/core/domain/entities/transfer_receipt.dart';
 import 'package:bank_systm/core/domain/entities/user.dart';
 import 'package:bank_systm/core/domain/money.dart';
@@ -21,7 +22,7 @@ class _FakeAuthRepository implements AuthRepository {
   Future<Result<User?>> getCurrentUser() async => Success<User?>(_activeUser);
 
   @override
-  Future<Result<User>> register({
+  Future<Result<RegistrationResult>> register({
     required String email,
     required String password,
     String? username,
@@ -29,7 +30,7 @@ class _FakeAuthRepository implements AuthRepository {
     _hasUsers = true;
     final user = User(id: 'usr-1', email: email, username: username);
     _activeUser = user;
-    return Success<User>(user);
+    return Success<RegistrationResult>(RegistrationAuthenticated(user));
   }
 
   @override
@@ -173,7 +174,11 @@ void main() {
         );
         expect(
           registered,
-          Success<User>(User(id: 'usr-1', email: 'alice@example.com')),
+          Success<RegistrationResult>(
+            RegistrationAuthenticated(
+              User(id: 'usr-1', email: 'alice@example.com'),
+            ),
+          ),
         );
         expect(
           await authRepository.getCurrentUser(),

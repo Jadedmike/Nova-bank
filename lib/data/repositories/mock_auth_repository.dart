@@ -1,3 +1,4 @@
+import '../../core/domain/entities/registration_result.dart';
 import '../../core/domain/entities/user.dart';
 import '../../core/domain/repositories/auth_repository.dart';
 import '../../core/errors/result.dart';
@@ -26,12 +27,22 @@ class MockAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<Result<User>> register({
+  Future<Result<RegistrationResult>> register({
     required String email,
     required String password,
     String? username,
-  }) {
-    return _api.register(email: email, username: username, password: password);
+  }) async {
+    final result = await _api.register(
+      email: email,
+      username: username,
+      password: password,
+    );
+    return switch (result) {
+      Success<User>(:final value) => Success<RegistrationResult>(
+        RegistrationAuthenticated(value),
+      ),
+      Failure<User>(:final failure) => Failure<RegistrationResult>(failure),
+    };
   }
 
   @override

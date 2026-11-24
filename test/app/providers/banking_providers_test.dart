@@ -4,6 +4,7 @@ import 'package:bank_systm/app/backend_mode.dart';
 import 'package:bank_systm/app/providers/banking_providers.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
+import 'package:bank_systm/core/domain/entities/registration_result.dart';
 import 'package:bank_systm/core/domain/entities/transfer_receipt.dart';
 import 'package:bank_systm/core/domain/entities/user.dart';
 import 'package:bank_systm/core/domain/money.dart';
@@ -179,7 +180,7 @@ void main() {
           username: 'Alice',
           password: 'secret123',
         );
-        expect(registerResult, isA<Success<User>>());
+        expect(registerResult, isA<Success<RegistrationResult>>());
 
         // AccountRepository observes the session and account created via AuthRepository.
         final accountAfterRegister =

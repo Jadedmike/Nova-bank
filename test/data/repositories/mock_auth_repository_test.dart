@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:bank_systm/core/domain/entities/registration_result.dart';
 import 'package:bank_systm/core/domain/entities/user.dart';
 import 'package:bank_systm/core/domain/money.dart';
 import 'package:bank_systm/core/domain/repositories/auth_repository.dart';
@@ -133,7 +134,12 @@ void main() {
         expect(spyApi.lastEmail, '  Alice@Example.com  ');
         expect(spyApi.lastUsername, '  Alice  ');
         expect(spyApi.lastPassword, '  short ');
-        expect(identical(result, successResult), isTrue);
+        expect(
+          result,
+          Success<RegistrationResult>(
+            RegistrationAuthenticated(successResult.value),
+          ),
+        );
 
         const failureResult = Failure<User>(
           ValidationFailure(field: 'email', code: 'empty'),
@@ -145,7 +151,12 @@ void main() {
         expect(spyApi.lastEmail, '');
         expect(spyApi.lastUsername, isNull);
         expect(spyApi.lastPassword, '');
-        expect(identical(failed, failureResult), isTrue);
+        expect(
+          failed,
+          const Failure<RegistrationResult>(
+            ValidationFailure(field: 'email', code: 'empty'),
+          ),
+        );
       },
     );
 
@@ -231,14 +242,16 @@ void main() {
         );
         expect(await repository.getCurrentUser(), const Success<User?>(null));
 
-        // 2. register() creates a user successfully.
+        // 2. register() creates a user and returns RegistrationAuthenticated.
         final registerResult = await repository.register(
           email: 'Alice@example.com',
           username: 'Alice',
           password: 'secret123',
         );
-        expect(registerResult, isA<Success<User>>());
-        final alice = registerResult.valueOrNull!;
+        expect(registerResult, isA<Success<RegistrationResult>>());
+        expect(registerResult.valueOrNull, isA<RegistrationAuthenticated>());
+        final alice =
+            (registerResult.valueOrNull! as RegistrationAuthenticated).user;
         expect(alice.email, 'Alice@example.com');
         expect(alice.username, 'Alice');
 
