@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/domain/repositories/account_repository.dart';
 import '../../core/domain/repositories/auth_repository.dart';
@@ -28,6 +29,17 @@ final mockBankingApiProvider = Provider<MockBankingApi>((ref) {
   throw UnimplementedError(
     'mockBankingApiProvider must be overridden with an already-initialized '
     'MockBankingApi instance.',
+  );
+});
+
+/// Provides the initialized [SupabaseClient] instance for [BackendMode.remote].
+///
+/// Must be overridden at the root [ProviderScope] when running in Remote Mode
+/// and throws an [UnimplementedError] if accessed without an override.
+final supabaseClientProvider = Provider<SupabaseClient>((ref) {
+  throw UnimplementedError(
+    'supabaseClientProvider must be overridden with an initialized '
+    'SupabaseClient instance in BackendMode.remote.',
   );
 });
 

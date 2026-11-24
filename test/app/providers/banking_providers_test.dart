@@ -21,6 +21,7 @@ import 'package:bank_systm/data/repositories/mock_transaction_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
 class _FakeAuthRepository implements AuthRepository {
   @override
@@ -357,6 +358,54 @@ void main() {
             container.read(transactionRepositoryProvider),
             fakeTransaction,
           ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'H. supabaseClientProvider throws UnimplementedError without a Remote override',
+      () {
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          () => container.read(supabaseClientProvider),
+          throwsA(
+            predicate<Object>(
+              (error) =>
+                  error is UnimplementedError ||
+                  error.toString().contains('UnimplementedError'),
+              'an UnimplementedError',
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'I. supabaseClientProvider resolves in BackendMode.remote without touching mockBankingApiProvider',
+      () {
+        final fakeClient = SupabaseClient(
+          'https://demo-project.supabase.co',
+          'sb_publishable_demo_key_123',
+        );
+        addTearDown(fakeClient.dispose);
+
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+            supabaseClientProvider.overrideWithValue(fakeClient),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          identical(container.read(supabaseClientProvider), fakeClient),
           isTrue,
         );
       },

@@ -7,9 +7,12 @@ import 'package:bank_systm/core/constants/app_constants.dart';
 import 'package:bank_systm/core/domain/money.dart';
 import 'package:bank_systm/core/errors/result.dart';
 import 'package:bank_systm/data/mock_backend/mock_bank_store.dart';
+import 'package:bank_systm/data/remote/supabase/supabase_config.dart';
+import 'package:bank_systm/main.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   late Directory tempDir;
@@ -121,15 +124,22 @@ void main() {
     );
 
     test(
-      'BackendMode.mock opens mock state box, seeds demo recipient, and returns mockApi',
+      'BackendMode.mock opens mock state box, seeds demo recipient, and returns mockApi without invoking Supabase',
       () async {
+        var supabaseInitCalls = 0;
         final result = await AppInitializer.initialize(
           config: AppBackendConfig.mock,
           initFlutterHive: false,
+          supabaseInitializer: (_) async {
+            supabaseInitCalls += 1;
+            throw StateError('Should not be called in Mock Mode');
+          },
         );
 
+        expect(supabaseInitCalls, 0);
         expect(result.mode, BackendMode.mock);
         expect(result.mockApi, isNotNull);
+        expect(result.supabaseClient, isNull);
         expect(Hive.isBoxOpen(AppConstants.mockBankStateBox), isTrue);
 
         final stateBox = Hive.box<Map>(AppConstants.mockBankStateBox);
@@ -138,18 +148,92 @@ void main() {
     );
 
     test(
-      'BackendMode.remote throws RemoteBackendUnavailableException without opening Hive box or seeding demo data',
+      'BackendMode.remote fails explicitly on missing SupabaseConfig without invoking initializer or opening Hive',
+      () async {
+        var supabaseInitCalls = 0;
+
+        await expectLater(
+          AppInitializer.initialize(
+            config: AppBackendConfig.remote,
+            initFlutterHive: false,
+            supabaseInitializer: (_) async {
+              supabaseInitCalls += 1;
+              throw StateError('Should not be called when config is invalid');
+            },
+          ),
+          throwsArgumentError,
+        );
+
+        expect(supabaseInitCalls, 0);
+        expect(Hive.isBoxOpen(AppConstants.mockBankStateBox), isFalse);
+      },
+    );
+
+    test(
+      'BackendMode.remote validates config, initializes Supabase once, and never initializes Hive or MockBankingApi',
+      () async {
+        var supabaseInitCalls = 0;
+        SupabaseConfig? capturedConfig;
+        final fakeClient = SupabaseClient(
+          'https://demo-project.supabase.co',
+          'sb_publishable_demo_key_123',
+        );
+        addTearDown(fakeClient.dispose);
+
+        final result = await AppInitializer.initialize(
+          config: AppBackendConfig.remote,
+          initFlutterHive: false,
+          supabaseConfig: SupabaseConfig(
+            url: 'https://demo-project.supabase.co',
+            anonKey: 'sb_publishable_demo_key_123',
+          ),
+          supabaseInitializer: (cfg) async {
+            supabaseInitCalls += 1;
+            capturedConfig = cfg;
+            return fakeClient;
+          },
+        );
+
+        expect(supabaseInitCalls, 1);
+        expect(capturedConfig?.url, 'https://demo-project.supabase.co');
+        expect(result.mode, BackendMode.remote);
+        expect(identical(result.supabaseClient, fakeClient), isTrue);
+        expect(result.mockApi, isNull);
+        expect(Hive.isBoxOpen(AppConstants.mockBankStateBox), isFalse);
+      },
+    );
+
+    test(
+      'BackendMode.remote propagates initialization errors without falling back to Mock Mode',
       () async {
         await expectLater(
           AppInitializer.initialize(
             config: AppBackendConfig.remote,
             initFlutterHive: false,
+            supabaseConfig: SupabaseConfig(
+              url: 'https://demo-project.supabase.co',
+              anonKey: 'sb_publishable_demo_key_123',
+            ),
+            supabaseInitializer: (_) async {
+              throw StateError('Supabase init failed');
+            },
           ),
-          throwsA(isA<RemoteBackendUnavailableException>()),
+          throwsStateError,
         );
 
         expect(Hive.isBoxOpen(AppConstants.mockBankStateBox), isFalse);
       },
     );
+
+    testWidgets('StartupErrorApp renders explicit startup failure message', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const StartupErrorApp(message: 'SUPABASE_URL cannot be empty.'),
+      );
+
+      expect(find.text('Startup Error'), findsOneWidget);
+      expect(find.text('SUPABASE_URL cannot be empty.'), findsOneWidget);
+    });
   });
 }
