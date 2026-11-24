@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:bank_systm/app/app_initializer.dart';
+import 'package:bank_systm/app/backend_mode.dart';
 import 'package:bank_systm/app/providers/banking_providers.dart';
 import 'package:bank_systm/core/constants/app_constants.dart';
 import 'package:bank_systm/core/domain/money.dart';
@@ -98,6 +99,55 @@ void main() {
             ),
           ),
         );
+      },
+    );
+  });
+
+  group('AppBackendConfig & AppInitializer.initialize', () {
+    test(
+      'AppBackendConfig.fromEnvironment defaults to mock, parses remote, and rejects unknown modes',
+      () {
+        expect(AppBackendConfig.fromEnvironment().mode, BackendMode.mock);
+        expect(
+          AppBackendConfig.fromEnvironment(rawMode: '  REMOTE ').mode,
+          BackendMode.remote,
+        );
+        expect(
+          () => AppBackendConfig.fromEnvironment(rawMode: 'staging'),
+          throwsArgumentError,
+        );
+      },
+    );
+
+    test(
+      'BackendMode.mock opens mock state box, seeds demo recipient, and returns mockApi',
+      () async {
+        final result = await AppInitializer.initialize(
+          config: AppBackendConfig.mock,
+          initFlutterHive: false,
+        );
+
+        expect(result.mode, BackendMode.mock);
+        expect(result.mockApi, isNotNull);
+        expect(Hive.isBoxOpen(AppConstants.mockBankStateBox), isTrue);
+
+        final stateBox = Hive.box<Map>(AppConstants.mockBankStateBox);
+        expect(stateBox.containsKey(MockBankStore.stateKey), isTrue);
+      },
+    );
+
+    test(
+      'BackendMode.remote throws RemoteBackendUnavailableException without opening Hive box or seeding demo data',
+      () async {
+        await expectLater(
+          AppInitializer.initialize(
+            config: AppBackendConfig.remote,
+            initFlutterHive: false,
+          ),
+          throwsA(isA<RemoteBackendUnavailableException>()),
+        );
+
+        expect(Hive.isBoxOpen(AppConstants.mockBankStateBox), isFalse);
       },
     );
   });

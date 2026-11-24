@@ -6,6 +6,18 @@ import '../core/errors/result.dart';
 import '../data/mock_backend/mock_bank_config.dart';
 import '../data/mock_backend/mock_bank_store.dart';
 import '../data/mock_backend/mock_banking_api.dart';
+import 'backend_mode.dart';
+
+/// Result returned by [AppInitializer.initialize] for root DI composition.
+final class AppInitializationResult {
+  final BackendMode mode;
+  final MockBankingApi? mockApi;
+
+  const AppInitializationResult._({required this.mode, this.mockApi});
+
+  const AppInitializationResult.mock(MockBankingApi api)
+    : this._(mode: BackendMode.mock, mockApi: api);
+}
 
 class AppInitializer {
   AppInitializer._();
@@ -14,6 +26,24 @@ class AppInitializer {
   static const int _initialUserBalanceMinorUnits = 500000;
   static const String _demoRecipientAccountId = 'NB-100001';
   static const int _demoRecipientInitialBalanceMinorUnits = 100000;
+
+  /// Initializes the application backend according to [config].
+  ///
+  /// In [BackendMode.mock], initializes Hive and returns the seeded
+  /// [MockBankingApi]. In [BackendMode.remote], refuses to initialize Hive or
+  /// fall back to Mock Mode and throws [RemoteBackendUnavailableException].
+  static Future<AppInitializationResult> initialize({
+    AppBackendConfig config = AppBackendConfig.mock,
+    bool initFlutterHive = true,
+  }) async {
+    switch (config.mode) {
+      case BackendMode.mock:
+        final api = await init(initFlutterHive: initFlutterHive);
+        return AppInitializationResult.mock(api);
+      case BackendMode.remote:
+        throw const RemoteBackendUnavailableException();
+    }
+  }
 
   static Future<MockBankingApi> init({bool initFlutterHive = true}) async {
     if (initFlutterHive) {

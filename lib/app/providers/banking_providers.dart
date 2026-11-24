@@ -7,6 +7,15 @@ import '../../data/mock_backend/mock_banking_api.dart';
 import '../../data/repositories/mock_account_repository.dart';
 import '../../data/repositories/mock_auth_repository.dart';
 import '../../data/repositories/mock_transaction_repository.dart';
+import '../backend_mode.dart';
+
+/// Explicitly selected [BackendMode] for the application [ProviderScope].
+///
+/// Defaults to [BackendMode.mock] and must be overridden at startup when
+/// booting a specific mode.
+final backendModeProvider = Provider<BackendMode>((ref) {
+  return BackendMode.mock;
+});
 
 /// Provides the single shared [MockBankingApi] instance for the application.
 ///
@@ -22,23 +31,38 @@ final mockBankingApiProvider = Provider<MockBankingApi>((ref) {
   );
 });
 
-/// Provides [AuthRepository] backed by the shared [MockBankingApi] from
-/// [mockBankingApiProvider].
+/// Provides [AuthRepository] for the active [backendModeProvider].
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
-  final api = ref.watch(mockBankingApiProvider);
-  return MockAuthRepository(api: api);
+  switch (ref.watch(backendModeProvider)) {
+    case BackendMode.mock:
+      return MockAuthRepository(api: ref.watch(mockBankingApiProvider));
+    case BackendMode.remote:
+      throw const RemoteBackendUnavailableException(
+        'AuthRepository for BackendMode.remote is not implemented yet.',
+      );
+  }
 });
 
-/// Provides [AccountRepository] backed by the shared [MockBankingApi] from
-/// [mockBankingApiProvider].
+/// Provides [AccountRepository] for the active [backendModeProvider].
 final accountRepositoryProvider = Provider<AccountRepository>((ref) {
-  final api = ref.watch(mockBankingApiProvider);
-  return MockAccountRepository(api: api);
+  switch (ref.watch(backendModeProvider)) {
+    case BackendMode.mock:
+      return MockAccountRepository(api: ref.watch(mockBankingApiProvider));
+    case BackendMode.remote:
+      throw const RemoteBackendUnavailableException(
+        'AccountRepository for BackendMode.remote is not implemented yet.',
+      );
+  }
 });
 
-/// Provides [TransactionRepository] backed by the shared [MockBankingApi] from
-/// [mockBankingApiProvider].
+/// Provides [TransactionRepository] for the active [backendModeProvider].
 final transactionRepositoryProvider = Provider<TransactionRepository>((ref) {
-  final api = ref.watch(mockBankingApiProvider);
-  return MockTransactionRepository(api: api);
+  switch (ref.watch(backendModeProvider)) {
+    case BackendMode.mock:
+      return MockTransactionRepository(api: ref.watch(mockBankingApiProvider));
+    case BackendMode.remote:
+      throw const RemoteBackendUnavailableException(
+        'TransactionRepository for BackendMode.remote is not implemented yet.',
+      );
+  }
 });

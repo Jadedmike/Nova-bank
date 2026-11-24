@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:bank_systm/app/backend_mode.dart';
 import 'package:bank_systm/app/providers/banking_providers.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
@@ -285,6 +286,75 @@ void main() {
         expect(
           (await txRepo.getTransactions(accountId: 'NB-FAKE')).valueOrNull,
           hasLength(1),
+        );
+      },
+    );
+
+    test(
+      'F. BackendMode.remote fails explicitly without resolving Mock repositories or touching mockBankingApiProvider',
+      () {
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(container.read(backendModeProvider), BackendMode.remote);
+
+        for (final provider in <Provider<Object>>[
+          authRepositoryProvider,
+          accountRepositoryProvider,
+          transactionRepositoryProvider,
+        ]) {
+          expect(
+            () => container.read(provider),
+            throwsA(
+              predicate<Object>(
+                (error) =>
+                    error is RemoteBackendUnavailableException ||
+                    error.toString().contains(
+                      'RemoteBackendUnavailableException',
+                    ),
+                'a RemoteBackendUnavailableException',
+              ),
+            ),
+          );
+        }
+      },
+    );
+
+    test(
+      'G. BackendMode.remote supports explicit repository overrides without mockBankingApiProvider',
+      () async {
+        final fakeAuth = _FakeAuthRepository();
+        final fakeAccount = _FakeAccountRepository();
+        final fakeTransaction = _FakeTransactionRepository();
+
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+            authRepositoryProvider.overrideWithValue(fakeAuth),
+            accountRepositoryProvider.overrideWithValue(fakeAccount),
+            transactionRepositoryProvider.overrideWithValue(fakeTransaction),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          identical(container.read(authRepositoryProvider), fakeAuth),
+          isTrue,
+        );
+        expect(
+          identical(container.read(accountRepositoryProvider), fakeAccount),
+          isTrue,
+        );
+        expect(
+          identical(
+            container.read(transactionRepositoryProvider),
+            fakeTransaction,
+          ),
+          isTrue,
         );
       },
     );
