@@ -23,7 +23,7 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
-  late final TextEditingController _usernameController;
+  late final TextEditingController _emailController;
   late final TextEditingController _passwordController;
   bool _isSubmitting = false;
   bool _obscurePassword = true;
@@ -31,13 +31,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    _usernameController = TextEditingController();
+    _emailController = TextEditingController();
     _passwordController = TextEditingController();
   }
 
   @override
   void dispose() {
-    _usernameController.dispose();
+    _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -45,7 +45,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Future<void> _onLoginPressed() async {
     if (_isSubmitting) return;
 
-    final username = _usernameController.text.trim();
+    final email = _emailController.text.trim();
     final password = _passwordController.text;
 
     setState(() {
@@ -55,7 +55,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     try {
       final result = await ref
           .read(authRepositoryProvider)
-          .login(username: username, password: password);
+          .login(email: email, password: password);
 
       if (!mounted) return;
 
@@ -141,18 +141,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           Text('Login', style: AppTextStyles.screenTitle),
                           const SizedBox(height: 24),
                           CustomTextField(
-                            controller: _usernameController,
-                            hintText: 'Username',
+                            controller: _emailController,
+                            hintText: 'Email',
                             enabled: !_isSubmitting,
                             fillColor: AppColors.background,
                             prefixIcon: const Icon(
-                              Icons.person_outline_rounded,
+                              Icons.email_outlined,
                               color: AppColors.textSecondary,
                             ),
                             textInputAction: TextInputAction.next,
-                            autofillHints: const <String>[
-                              AutofillHints.username,
-                            ],
+                            autofillHints: const <String>[AutofillHints.email],
                           ),
                           const SizedBox(height: 16),
                           CustomTextField(

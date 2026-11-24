@@ -22,26 +22,27 @@ class _FakeAuthRepository implements AuthRepository {
 
   @override
   Future<Result<User>> register({
-    required String username,
+    required String email,
     required String password,
+    String? username,
   }) async {
     _hasUsers = true;
-    final user = User(id: 'usr-1', username: username);
+    final user = User(id: 'usr-1', email: email, username: username);
     _activeUser = user;
     return Success<User>(user);
   }
 
   @override
   Future<Result<User>> login({
-    required String username,
+    required String email,
     required String password,
   }) async {
-    if (!_hasUsers || username != 'alice' || password != 'secret123') {
+    if (!_hasUsers || email != 'alice@example.com' || password != 'secret123') {
       return const Failure<User>(
         ValidationFailure(field: 'credentials', code: 'invalid_credentials'),
       );
     }
-    final user = User(id: 'usr-1', username: username);
+    final user = User(id: 'usr-1', email: email);
     _activeUser = user;
     return Success<User>(user);
   }
@@ -66,7 +67,10 @@ class _FakeAccountRepository implements AccountRepository {
   }
 
   @override
-  Future<Result<BankAccount>> deposit({required Money amount}) async {
+  Future<Result<BankAccount>> deposit({
+    required Money amount,
+    required String idempotencyKey,
+  }) async {
     if (!amount.isPositive) {
       return const Failure<BankAccount>(
         ValidationFailure(field: 'amount', code: 'non_positive'),
@@ -81,7 +85,10 @@ class _FakeAccountRepository implements AccountRepository {
   }
 
   @override
-  Future<Result<BankAccount>> withdraw({required Money amount}) async {
+  Future<Result<BankAccount>> withdraw({
+    required Money amount,
+    required String idempotencyKey,
+  }) async {
     if (amount.minorUnits > _account.balance.minorUnits) {
       return Failure<BankAccount>(
         InsufficientFundsFailure(
@@ -102,6 +109,7 @@ class _FakeAccountRepository implements AccountRepository {
   Future<Result<TransferReceipt>> transfer({
     required String recipientAccountId,
     required Money amount,
+    required String idempotencyKey,
   }) async {
     if (recipientAccountId == _account.id) {
       return const Failure<TransferReceipt>(
@@ -145,93 +153,121 @@ class _FakeTransactionRepository implements TransactionRepository {
 
 void main() {
   group('Domain repository contracts', () {
-    test('AuthRepository distinguishes registered users from active sessions', () async {
-      final AuthRepository authRepository = _FakeAuthRepository();
+    test(
+      'AuthRepository distinguishes registered users from active sessions',
+      () async {
+        final AuthRepository authRepository = _FakeAuthRepository();
 
-      expect(
-        await authRepository.hasRegisteredUsers(),
-        const Success<bool>(false),
-      );
-      expect(await authRepository.getCurrentUser(), const Success<User?>(null));
+        expect(
+          await authRepository.hasRegisteredUsers(),
+          const Success<bool>(false),
+        );
+        expect(
+          await authRepository.getCurrentUser(),
+          const Success<User?>(null),
+        );
 
-      final registered = await authRepository.register(
-        username: 'alice',
-        password: 'secret123',
-      );
-      expect(registered, Success<User>(User(id: 'usr-1', username: 'alice')));
-      expect(
-        await authRepository.getCurrentUser(),
-        Success<User?>(User(id: 'usr-1', username: 'alice')),
-      );
+        final registered = await authRepository.register(
+          email: 'alice@example.com',
+          password: 'secret123',
+        );
+        expect(
+          registered,
+          Success<User>(User(id: 'usr-1', email: 'alice@example.com')),
+        );
+        expect(
+          await authRepository.getCurrentUser(),
+          Success<User?>(User(id: 'usr-1', email: 'alice@example.com')),
+        );
 
-      final loggedOut = await authRepository.logout();
-      expect(loggedOut, Result.voidSuccess);
+        final loggedOut = await authRepository.logout();
+        expect(loggedOut, Result.voidSuccess);
 
-      // Users still exist after logout, but there is no active session.
-      expect(
-        await authRepository.hasRegisteredUsers(),
-        const Success<bool>(true),
-      );
-      expect(await authRepository.getCurrentUser(), const Success<User?>(null));
+        // Users still exist after logout, but there is no active session.
+        expect(
+          await authRepository.hasRegisteredUsers(),
+          const Success<bool>(true),
+        );
+        expect(
+          await authRepository.getCurrentUser(),
+          const Success<User?>(null),
+        );
 
-      final loggedIn = await authRepository.login(
-        username: 'alice',
-        password: 'secret123',
-      );
-      expect(loggedIn, Success<User>(User(id: 'usr-1', username: 'alice')));
-    });
+        final loggedIn = await authRepository.login(
+          email: 'alice@example.com',
+          password: 'secret123',
+        );
+        expect(
+          loggedIn,
+          Success<User>(User(id: 'usr-1', email: 'alice@example.com')),
+        );
+      },
+    );
 
-    test('AccountRepository uses Result, BankAccount, Money, and TransferReceipt', () async {
-      final AccountRepository accountRepository = _FakeAccountRepository();
+    test(
+      'AccountRepository uses Result, BankAccount, Money, and TransferReceipt',
+      () async {
+        final AccountRepository accountRepository = _FakeAccountRepository();
 
-      final initial = await accountRepository.getCurrentAccount();
-      expect(initial.valueOrNull?.balance, Money.fromMinorUnits(500000, currencyCode: 'USD'));
+        final initial = await accountRepository.getCurrentAccount();
+        expect(
+          initial.valueOrNull?.balance,
+          Money.fromMinorUnits(500000, currencyCode: 'USD'),
+        );
 
-      final deposited = await accountRepository.deposit(
-        amount: Money.fromMinorUnits(25000, currencyCode: 'USD'),
-      );
-      expect(deposited.valueOrNull?.balance.minorUnits, 525000);
+        final deposited = await accountRepository.deposit(
+          amount: Money.fromMinorUnits(25000, currencyCode: 'USD'),
+          idempotencyKey: 'dep-1',
+        );
+        expect(deposited.valueOrNull?.balance.minorUnits, 525000);
 
-      final withdrawn = await accountRepository.withdraw(
-        amount: Money.fromMinorUnits(10000, currencyCode: 'USD'),
-      );
-      expect(withdrawn.valueOrNull?.balance.minorUnits, 515000);
+        final withdrawn = await accountRepository.withdraw(
+          amount: Money.fromMinorUnits(10000, currencyCode: 'USD'),
+          idempotencyKey: 'wd-1',
+        );
+        expect(withdrawn.valueOrNull?.balance.minorUnits, 515000);
 
-      final failedWithdraw = await accountRepository.withdraw(
-        amount: Money.fromMinorUnits(900000, currencyCode: 'USD'),
-      );
-      expect(failedWithdraw.failureOrNull, isA<InsufficientFundsFailure>());
+        final failedWithdraw = await accountRepository.withdraw(
+          amount: Money.fromMinorUnits(900000, currencyCode: 'USD'),
+          idempotencyKey: 'wd-2',
+        );
+        expect(failedWithdraw.failureOrNull, isA<InsufficientFundsFailure>());
 
-      final transferred = await accountRepository.transfer(
-        recipientAccountId: 'NB-200002',
-        amount: Money.fromMinorUnits(15000, currencyCode: 'USD'),
-      );
-      expect(transferred, isA<Success<TransferReceipt>>());
-      expect(transferred.valueOrNull?.recipientAccountId, 'NB-200002');
-      expect(
-        transferred.valueOrNull?.amount,
-        Money.fromMinorUnits(15000, currencyCode: 'USD'),
-      );
-    });
+        final transferred = await accountRepository.transfer(
+          recipientAccountId: 'NB-200002',
+          amount: Money.fromMinorUnits(15000, currencyCode: 'USD'),
+          idempotencyKey: 'tr-1',
+        );
+        expect(transferred, isA<Success<TransferReceipt>>());
+        expect(transferred.valueOrNull?.recipientAccountId, 'NB-200002');
+        expect(
+          transferred.valueOrNull?.amount,
+          Money.fromMinorUnits(15000, currencyCode: 'USD'),
+        );
+      },
+    );
 
-    test('TransactionRepository returns Result of typed BankTransaction entities', () async {
-      final entry = BankTransaction(
-        id: 'tx-1',
-        accountId: 'NB-100001',
-        type: BankTransactionType.deposit,
-        amount: Money.fromMinorUnits(25000, currencyCode: 'USD'),
-        createdAt: DateTime.utc(2026, 11, 19, 15, 0),
-        description: 'Initial deposit',
-      );
-      final TransactionRepository transactionRepository =
-          _FakeTransactionRepository([entry]);
+    test(
+      'TransactionRepository returns Result of typed BankTransaction entities',
+      () async {
+        final entry = BankTransaction(
+          id: 'tx-1',
+          accountId: 'NB-100001',
+          type: BankTransactionType.deposit,
+          amount: Money.fromMinorUnits(25000, currencyCode: 'USD'),
+          createdAt: DateTime.utc(2026, 11, 19, 15, 0),
+          description: 'Initial deposit',
+        );
+        final TransactionRepository transactionRepository =
+            _FakeTransactionRepository([entry]);
 
-      final result = await transactionRepository.getTransactions(
-        accountId: 'NB-100001',
-      );
+        final result = await transactionRepository.getTransactions(
+          accountId: 'NB-100001',
+        );
 
-      expect(result, isA<Success<List<BankTransaction>>>());
-      expect(result.valueOrNull, equals([entry]));
-    });
+        expect(result, isA<Success<List<BankTransaction>>>());
+        expect(result.valueOrNull, equals([entry]));
+      },
+    );
   });
 }

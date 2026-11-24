@@ -11,6 +11,7 @@ import '../../../core/errors/result.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_glass_theme.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/idempotency_key_generator.dart';
 import '../../utils/banking_failure_message_mapper.dart';
 import '../../widgets/action_tile_button.dart';
 import '../../widgets/ambient_background.dart';
@@ -151,7 +152,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       builder: (dialogContext) {
         return _AmountDialog(
           title: title,
-          onConfirm: (rawText) async {
+          onConfirm: (rawText, idempotencyKey) async {
             final parsedAmount = Money.tryParseMajorUnits(
               rawText,
               currencyCode: currentAccount.balance.currencyCode,
@@ -165,8 +166,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
             final accountRepo = ref.read(accountRepositoryProvider);
             final result = isDeposit
-                ? await accountRepo.deposit(amount: parsedAmount)
-                : await accountRepo.withdraw(amount: parsedAmount);
+                ? await accountRepo.deposit(
+                    amount: parsedAmount,
+                    idempotencyKey: idempotencyKey,
+                  )
+                : await accountRepo.withdraw(
+                    amount: parsedAmount,
+                    idempotencyKey: idempotencyKey,
+                  );
 
             switch (result) {
               case Success<BankAccount>():
@@ -204,7 +211,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       context: context,
       builder: (dialogContext) {
         return _TransferDialog(
-          onSend: (rawRecipientId, rawAmountText) async {
+          onSend: (rawRecipientId, rawAmountText, idempotencyKey) async {
             final recipientAccountId = rawRecipientId.trim();
             final parsedAmount = Money.tryParseMajorUnits(
               rawAmountText.trim(),
@@ -224,6 +231,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 .transfer(
                   recipientAccountId: recipientAccountId,
                   amount: parsedAmount,
+                  idempotencyKey: idempotencyKey,
                 );
 
             switch (result) {
@@ -525,7 +533,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
 class _AmountDialog extends StatefulWidget {
   final String title;
-  final Future<void> Function(String rawAmount) onConfirm;
+  final Future<void> Function(String rawAmount, String idempotencyKey)
+  onConfirm;
 
   const _AmountDialog({required this.title, required this.onConfirm});
 
@@ -535,12 +544,14 @@ class _AmountDialog extends StatefulWidget {
 
 class _AmountDialogState extends State<_AmountDialog> {
   late final TextEditingController _controller;
+  late final String _idempotencyKey;
   bool _isSubmitting = false;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController();
+    _idempotencyKey = IdempotencyKeyGenerator.generate();
   }
 
   @override
@@ -555,7 +566,7 @@ class _AmountDialogState extends State<_AmountDialog> {
       _isSubmitting = true;
     });
     try {
-      await widget.onConfirm(_controller.text);
+      await widget.onConfirm(_controller.text, _idempotencyKey);
     } finally {
       if (mounted) {
         setState(() {
@@ -616,7 +627,12 @@ class _AmountDialogState extends State<_AmountDialog> {
 }
 
 class _TransferDialog extends StatefulWidget {
-  final Future<void> Function(String rawRecipientId, String rawAmount) onSend;
+  final Future<void> Function(
+    String rawRecipientId,
+    String rawAmount,
+    String idempotencyKey,
+  )
+  onSend;
 
   const _TransferDialog({required this.onSend});
 
@@ -627,6 +643,7 @@ class _TransferDialog extends StatefulWidget {
 class _TransferDialogState extends State<_TransferDialog> {
   late final TextEditingController _accountController;
   late final TextEditingController _amountController;
+  late final String _idempotencyKey;
   bool _isSubmitting = false;
 
   @override
@@ -634,6 +651,7 @@ class _TransferDialogState extends State<_TransferDialog> {
     super.initState();
     _accountController = TextEditingController();
     _amountController = TextEditingController();
+    _idempotencyKey = IdempotencyKeyGenerator.generate();
   }
 
   @override
@@ -649,7 +667,11 @@ class _TransferDialogState extends State<_TransferDialog> {
       _isSubmitting = true;
     });
     try {
-      await widget.onSend(_accountController.text, _amountController.text);
+      await widget.onSend(
+        _accountController.text,
+        _amountController.text,
+        _idempotencyKey,
+      );
     } finally {
       if (mounted) {
         setState(() {

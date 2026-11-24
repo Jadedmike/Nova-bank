@@ -166,8 +166,9 @@ class MockBankStore {
     FutureOr<({Map<String, dynamic>? nextState, T result})> Function(
       Map<String, dynamic> workingCopy,
     )
-    mutator,
-  ) {
+    mutator, {
+    void Function(T result)? onCommitted,
+  }) {
     return _enqueue<T>(() async {
       final raw = _readRawStateUnlocked();
       if (raw == null) {
@@ -182,6 +183,8 @@ class MockBankStore {
         );
         await _writeSnapshotUnlocked(validatedSnapshot);
       }
+
+      onCommitted?.call(outcome.result);
 
       return outcome.result;
     });
@@ -411,13 +414,46 @@ class MockBankStore {
         cause: '$userKey.id',
       );
     }
-    _requireNonEmptyString(record, 'username', 'invalid_user_record', userKey);
-    _requireNonEmptyString(
-      record,
-      'normalizedUsername',
-      'invalid_user_record',
-      userKey,
-    );
+    final hasEmail = record.containsKey('email') && record['email'] != null;
+    final hasNormalizedEmail =
+        record.containsKey('normalizedEmail') &&
+        record['normalizedEmail'] != null;
+    if (hasEmail || hasNormalizedEmail) {
+      _requireNonEmptyString(record, 'email', 'invalid_user_record', userKey);
+      _requireNonEmptyString(
+        record,
+        'normalizedEmail',
+        'invalid_user_record',
+        userKey,
+      );
+    }
+
+    final hasUsername =
+        record.containsKey('username') && record['username'] != null;
+    final hasNormalizedUsername =
+        record.containsKey('normalizedUsername') &&
+        record['normalizedUsername'] != null;
+    if (hasUsername || hasNormalizedUsername) {
+      _requireNonEmptyString(
+        record,
+        'username',
+        'invalid_user_record',
+        userKey,
+      );
+      _requireNonEmptyString(
+        record,
+        'normalizedUsername',
+        'invalid_user_record',
+        userKey,
+      );
+    }
+
+    if (!hasEmail && !hasUsername) {
+      throw MockBankStorageException(
+        'invalid_user_record',
+        cause: '$userKey.identity',
+      );
+    }
     _requireNonEmptyString(
       record,
       'passwordHash',

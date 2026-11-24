@@ -24,23 +24,31 @@ class MockAccountRepository implements AccountRepository {
   }
 
   @override
-  Future<Result<BankAccount>> deposit({required Money amount}) {
-    return _api.deposit(amount: amount);
+  Future<Result<BankAccount>> deposit({
+    required Money amount,
+    required String idempotencyKey,
+  }) {
+    return _api.deposit(amount: amount, idempotencyKey: idempotencyKey);
   }
 
   @override
-  Future<Result<BankAccount>> withdraw({required Money amount}) {
-    return _api.withdraw(amount: amount);
+  Future<Result<BankAccount>> withdraw({
+    required Money amount,
+    required String idempotencyKey,
+  }) {
+    return _api.withdraw(amount: amount, idempotencyKey: idempotencyKey);
   }
 
   @override
   Future<Result<TransferReceipt>> transfer({
     required String recipientAccountId,
     required Money amount,
+    required String idempotencyKey,
   }) {
     return _api.transfer(
       recipientAccountId: recipientAccountId,
       amount: amount,
+      idempotencyKey: idempotencyKey,
     );
   }
 }

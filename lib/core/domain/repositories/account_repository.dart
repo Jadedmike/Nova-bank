@@ -13,21 +13,26 @@ abstract interface class AccountRepository {
   /// user, or `null` if unavailable.
   Future<Result<BankAccount?>> getCurrentAccount();
 
-  /// Deposits a positive [amount] into the active user's account.
+  /// Deposits a positive [amount] into the active user's account using
+  /// [idempotencyKey] to prevent duplicate mutations on retries.
   Future<Result<BankAccount>> deposit({
     required Money amount,
+    required String idempotencyKey,
   });
 
   /// Withdraws a positive [amount] from the active user's account when funds
-  /// are sufficient.
+  /// are sufficient, using [idempotencyKey] to prevent duplicate mutations.
   Future<Result<BankAccount>> withdraw({
     required Money amount,
+    required String idempotencyKey,
   });
 
   /// Atomically transfers a positive [amount] from the active user's account
-  /// to [recipientAccountId], updating both accounts and ledger entries.
+  /// to [recipientAccountId], updating both accounts and ledger entries with
+  /// [idempotencyKey] deduplication.
   Future<Result<TransferReceipt>> transfer({
     required String recipientAccountId,
     required Money amount,
+    required String idempotencyKey,
   });
 }

@@ -27,18 +27,19 @@ class MockAuthRepository implements AuthRepository {
 
   @override
   Future<Result<User>> register({
-    required String username,
+    required String email,
     required String password,
+    String? username,
   }) {
-    return _api.register(username: username, password: password);
+    return _api.register(email: email, username: username, password: password);
   }
 
   @override
   Future<Result<User>> login({
-    required String username,
+    required String email,
     required String password,
   }) {
-    return _api.login(username: username, password: password);
+    return _api.login(email: email, password: password);
   }
 
   @override

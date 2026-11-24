@@ -60,6 +60,7 @@ void main() {
         expect(await authRepo.hasRegisteredUsers(), const Success<bool>(false));
 
         final registerResult = await authRepo.register(
+          email: 'alice@example.com',
           username: 'Alice',
           password: 'secret123',
         );

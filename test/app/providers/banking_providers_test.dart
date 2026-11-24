@@ -174,6 +174,7 @@ void main() {
         );
 
         final registerResult = await authRepository.register(
+          email: 'alice@example.com',
           username: 'Alice',
           password: 'secret123',
         );
@@ -187,12 +188,14 @@ void main() {
 
         final depositResult = await accountRepository.deposit(
           amount: usd(25000),
+          idempotencyKey: 'prov-dep-1',
         );
         expect(depositResult.valueOrNull!.balance, usd(525000));
 
         final transferResult = await accountRepository.transfer(
           recipientAccountId: 'NB-100001',
           amount: usd(10000),
+          idempotencyKey: 'prov-trf-1',
         );
         expect(transferResult, isA<Success<TransferReceipt>>());
 
