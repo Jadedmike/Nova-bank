@@ -50,8 +50,14 @@ final class BankingFailureMessageMapper {
   /// whether the email or password failed validation.
   static String forLogin(BankingFailure failure) {
     return switch (failure) {
+      UnauthenticatedFailure(code: 'email_not_confirmed') =>
+        'Please confirm your email before logging in.',
+      UnauthenticatedFailure(code: 'session_expired') =>
+        'Session expired. Please log in again.',
       UnauthenticatedFailure() ||
       ValidationFailure() => 'Invalid email or password',
+      ConflictFailure(code: 'rate_limited') =>
+        'Too many attempts. Please wait a moment and try again.',
       StorageFailure() => storageErrorMessage,
       NetworkFailure() => networkErrorMessage,
       TimeoutFailure() => timeoutErrorMessage,
@@ -68,6 +74,8 @@ final class BankingFailureMessageMapper {
     return switch (failure) {
       ConflictFailure(code: 'duplicate_email') => 'Email already exists',
       ConflictFailure(code: 'duplicate_username') => 'Username already exists',
+      ConflictFailure(code: 'rate_limited') =>
+        'Too many attempts. Please wait a moment and try again.',
       ValidationFailure(field: 'email', code: 'empty') =>
         'Email cannot be empty',
       ValidationFailure(field: 'email') => 'Enter a valid email address',
@@ -79,6 +87,8 @@ final class BankingFailureMessageMapper {
         'Password cannot be empty',
       ValidationFailure(field: 'password', code: 'too_short') =>
         'Password must be at least 6 characters',
+      ValidationFailure(field: 'password', code: 'weak_password') =>
+        'Password does not meet security requirements',
       ValidationFailure() => 'Invalid registration details',
       StorageFailure() => storageErrorMessage,
       NetworkFailure() => networkErrorMessage,

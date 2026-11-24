@@ -380,5 +380,41 @@ void main() {
         );
       },
     );
+
+    test(
+      'maps email_not_confirmed, session_expired, rate_limited, and weak_password',
+      () {
+        expect(
+          BankingFailureMessageMapper.forLogin(
+            const UnauthenticatedFailure(code: 'email_not_confirmed'),
+          ),
+          'Please confirm your email before logging in.',
+        );
+        expect(
+          BankingFailureMessageMapper.forLogin(
+            const UnauthenticatedFailure(code: 'session_expired'),
+          ),
+          'Session expired. Please log in again.',
+        );
+        expect(
+          BankingFailureMessageMapper.forLogin(
+            const ConflictFailure(resource: 'auth', code: 'rate_limited'),
+          ),
+          'Too many attempts. Please wait a moment and try again.',
+        );
+        expect(
+          BankingFailureMessageMapper.forRegister(
+            const ConflictFailure(resource: 'auth', code: 'rate_limited'),
+          ),
+          'Too many attempts. Please wait a moment and try again.',
+        );
+        expect(
+          BankingFailureMessageMapper.forRegister(
+            const ValidationFailure(field: 'password', code: 'weak_password'),
+          ),
+          'Password does not meet security requirements',
+        );
+      },
+    );
   });
 }

@@ -647,7 +647,8 @@ void main() {
         );
         await tester.enterText(find.byType(TextField).at(1), 'secret123');
         await tester.tap(find.text('Create Account'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
 
         expect(find.byType(DashboardScreen), findsOneWidget);
         expect(find.text('USD 5000.00'), findsOneWidget);
@@ -670,7 +671,8 @@ void main() {
         );
         await tester.enterText(find.byType(TextField).at(1), 'secret123');
         await tester.tap(find.text('Create Account'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
 
         expect(find.text('Email already exists'), findsOneWidget);
         expect(find.byType(RegisterScreen), findsOneWidget);
@@ -786,6 +788,57 @@ void main() {
 
         expect(find.byType(LoginScreen), findsOneWidget);
         expect(find.byType(RegisterScreen), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'RegistrationConfirmationRequired shows confirmation message, stays off DashboardScreen, and allows navigating to LoginScreen',
+      (WidgetTester tester) async {
+        await initTestBackend();
+        final controlledAuth = _ControlledAuthRepository()
+          ..registerResult = const Success<RegistrationResult>(
+            RegistrationConfirmationRequired(email: 'alice@example.com'),
+          );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              mockBankingApiProvider.overrideWithValue(api),
+              authRepositoryProvider.overrideWithValue(controlledAuth),
+            ],
+            child: const MaterialApp(home: RegisterScreen()),
+          ),
+        );
+
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'alice@example.com',
+        );
+        await tester.enterText(find.byType(TextField).at(1), 'secret123');
+        await tester.tap(find.text('Create Account'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(
+          find.text(
+            'Check alice@example.com to confirm your account before logging in.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byType(DashboardScreen), findsNothing);
+        expect(find.byType(RegisterScreen), findsOneWidget);
+
+        ScaffoldMessenger.of(
+          tester.element(find.byType(RegisterScreen)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+
+        final footerButton = find.byType(TextButton);
+        await tester.ensureVisible(footerButton);
+        await tester.tap(footerButton);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LoginScreen), findsOneWidget);
       },
     );
 

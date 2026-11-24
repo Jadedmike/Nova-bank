@@ -19,6 +19,7 @@ import 'package:bank_systm/data/mock_backend/mock_banking_api.dart';
 import 'package:bank_systm/data/repositories/mock_account_repository.dart';
 import 'package:bank_systm/data/repositories/mock_auth_repository.dart';
 import 'package:bank_systm/data/repositories/mock_transaction_repository.dart';
+import 'package:bank_systm/data/repositories/supabase_auth_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
@@ -296,19 +297,29 @@ void main() {
     );
 
     test(
-      'F. BackendMode.remote fails explicitly without resolving Mock repositories or touching mockBankingApiProvider',
+      'F. BackendMode.remote resolves SupabaseAuthRepository via supabaseClientProvider and keeps account/transaction repos unimplemented without touching mockBankingApiProvider',
       () {
+        final fakeClient = SupabaseClient(
+          'https://demo-project.supabase.co',
+          'sb_publishable_demo_key_123',
+        );
+        addTearDown(fakeClient.dispose);
+
         final container = ProviderContainer(
           overrides: [
             backendModeProvider.overrideWithValue(BackendMode.remote),
+            supabaseClientProvider.overrideWithValue(fakeClient),
           ],
         );
         addTearDown(container.dispose);
 
         expect(container.read(backendModeProvider), BackendMode.remote);
+        expect(
+          container.read(authRepositoryProvider),
+          isA<SupabaseAuthRepository>(),
+        );
 
         for (final provider in <Provider<Object>>[
-          authRepositoryProvider,
           accountRepositoryProvider,
           transactionRepositoryProvider,
         ]) {
@@ -326,6 +337,30 @@ void main() {
             ),
           );
         }
+      },
+    );
+
+    test(
+      'F2. BackendMode.remote authRepositoryProvider fails explicitly without supabaseClientProvider override instead of falling back to Mock',
+      () {
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          () => container.read(authRepositoryProvider),
+          throwsA(
+            predicate<Object>(
+              (error) =>
+                  error is UnimplementedError ||
+                  error.toString().contains('UnimplementedError'),
+              'an UnimplementedError',
+            ),
+          ),
+        );
       },
     );
 
@@ -408,6 +443,30 @@ void main() {
         expect(
           identical(container.read(supabaseClientProvider), fakeClient),
           isTrue,
+        );
+      },
+    );
+
+    test(
+      'J. BackendMode.mock resolves MockAuthRepository without reading or requiring supabaseClientProvider',
+      () async {
+        await api.initialize();
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.mock),
+            mockBankingApiProvider.overrideWithValue(api),
+            supabaseClientProvider.overrideWith(
+              (ref) => throw StateError(
+                'Mock Mode must never read supabaseClientProvider',
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          container.read(authRepositoryProvider),
+          isA<MockAuthRepository>(),
         );
       },
     );
