@@ -236,6 +236,7 @@ class _CountingTransactionRepository implements TransactionRepository {
     int limit = TransactionRepository.defaultPageLimit,
     TransactionCursor? cursor,
   }) {
+    getTransactionsCalls += 1;
     return _delegate.getTransactionsPage(
       accountId: accountId,
       limit: limit,

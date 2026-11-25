@@ -1,9 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/backend_mode.dart';
 import '../../../app/providers/banking_providers.dart';
+import '../../../app/providers/dashboard_providers.dart';
 import '../../../core/domain/entities/bank_account.dart';
-import '../../../core/domain/entities/bank_transaction.dart';
 import '../../../core/domain/entities/transfer_receipt.dart';
 import '../../../core/domain/money.dart';
 import '../../../core/errors/banking_failure.dart';
@@ -30,18 +31,14 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
-  BankAccount? _account;
-  List<BankTransaction> _transactions = const <BankTransaction>[];
-  bool _isLoading = true;
-  String? _accountError;
   bool _isLoggingOut = false;
   bool _hasNavigatedToLogin = false;
   int _selectedIndex = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadData();
+  void _clearDashboardState() {
+    if (!mounted) return;
+    ref.read(transactionHistoryProvider.notifier).clear();
+    ref.read(accountDashboardProvider.notifier).clear();
   }
 
   bool _handleSessionExpiration(BankingFailure failure) {
@@ -49,6 +46,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     if (failure is UnauthenticatedFailure) {
       _hasNavigatedToLogin = true;
+      _clearDashboardState();
       _showMessage(_mapFailureMessage(failure));
       Navigator.of(
         context,
@@ -59,58 +57,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     return false;
   }
 
-  Future<void> _loadData() async {
-    final accountResult = await ref
-        .read(accountRepositoryProvider)
-        .getCurrentAccount();
-
+  Future<void> _reloadAfterMutation(String previousAccountId) async {
+    await ref.read(accountDashboardProvider.notifier).refresh();
     if (!mounted) return;
-
-    switch (accountResult) {
-      case Failure<BankAccount?>(:final failure):
-        if (_handleSessionExpiration(failure)) return;
-        setState(() {
-          _account = null;
-          _transactions = const <BankTransaction>[];
-          _isLoading = false;
-          _accountError = _mapFailureMessage(failure);
-        });
-        return;
-      case Success<BankAccount?>(value: final loadedAccount):
-        if (loadedAccount == null) {
-          setState(() {
-            _account = null;
-            _transactions = const <BankTransaction>[];
-            _isLoading = false;
-            _accountError = 'Account unavailable';
-          });
-          return;
-        }
-
-        final txResult = await ref
-            .read(transactionRepositoryProvider)
-            .getTransactions(accountId: loadedAccount.id);
-
-        if (!mounted) return;
-
-        switch (txResult) {
-          case Success<List<BankTransaction>>(value: final loadedTransactions):
-            setState(() {
-              _account = loadedAccount;
-              _transactions = loadedTransactions;
-              _isLoading = false;
-              _accountError = null;
-            });
-          case Failure<List<BankTransaction>>(:final failure):
-            if (_handleSessionExpiration(failure)) return;
-            setState(() {
-              _account = loadedAccount;
-              _transactions = const <BankTransaction>[];
-              _isLoading = false;
-              _accountError = null;
-            });
-            _showMessage(_mapFailureMessage(failure));
-        }
+    final currentAccountId = ref.read(accountDashboardProvider).account?.id;
+    if (currentAccountId != null && currentAccountId == previousAccountId) {
+      await ref.read(transactionHistoryProvider.notifier).refresh();
     }
   }
 
@@ -126,6 +78,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       switch (result) {
         case Success<void>():
           _hasNavigatedToLogin = true;
+          _clearDashboardState();
           Navigator.of(context).pushReplacement(
             MaterialPageRoute(builder: (_) => const LoginScreen()),
           );
@@ -141,9 +94,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     required String title,
     required bool isDeposit,
   }) async {
-    final currentAccount = _account;
+    if (ref.read(backendModeProvider) == BackendMode.remote) {
+      return;
+    }
+
+    final accountState = ref.read(accountDashboardProvider);
+    final currentAccount = accountState.account;
     if (currentAccount == null) {
-      _showMessage(_accountError ?? 'Account unavailable');
+      final errorMessage = accountState.failure != null
+          ? _mapFailureMessage(accountState.failure!)
+          : 'Account unavailable';
+      _showMessage(errorMessage);
       return;
     }
 
@@ -181,7 +142,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   Navigator.pop(dialogContext);
                 }
                 if (!mounted) return;
-                await _loadData();
+                await _reloadAfterMutation(currentAccount.id);
               case Failure<BankAccount>(:final failure):
                 if (failure is UnauthenticatedFailure) {
                   if (dialogContext.mounted) {
@@ -201,9 +162,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   Future<void> _showTransferDialog() async {
-    final currentAccount = _account;
+    if (ref.read(backendModeProvider) == BackendMode.remote) {
+      return;
+    }
+
+    final accountState = ref.read(accountDashboardProvider);
+    final currentAccount = accountState.account;
     if (currentAccount == null) {
-      _showMessage(_accountError ?? 'Account unavailable');
+      final errorMessage = accountState.failure != null
+          ? _mapFailureMessage(accountState.failure!)
+          : 'Account unavailable';
+      _showMessage(errorMessage);
       return;
     }
 
@@ -240,7 +209,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   Navigator.pop(dialogContext);
                 }
                 if (!mounted) return;
-                await _loadData();
+                await _reloadAfterMutation(currentAccount.id);
               case Failure<TransferReceipt>(:final failure):
                 if (failure is UnauthenticatedFailure) {
                   if (dialogContext.mounted) {
@@ -322,14 +291,57 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  Widget _buildTransactionsSliver() {
-    if (_isLoading) {
+  Widget _buildTransactionsSliver({
+    required AccountDashboardState accountState,
+    required TransactionHistoryState txState,
+  }) {
+    if (accountState.isLoading || txState.isInitialLoading) {
       return const SliverFillRemaining(
         hasScrollBody: false,
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    if (_transactions.isEmpty) {
+
+    if (txState.initialFailure != null && txState.items.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(
+                  Icons.error_outline,
+                  size: 28,
+                  color: AppColors.danger,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _mapFailureMessage(txState.initialFailure!),
+                  style: AppTextStyles.bodySecondary.copyWith(
+                    color: AppColors.textPrimary,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                TextButton.icon(
+                  onPressed: () {
+                    ref
+                        .read(transactionHistoryProvider.notifier)
+                        .refresh(showLoadingSpinner: true);
+                  },
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (txState.items.isEmpty) {
       return SliverFillRemaining(
         hasScrollBody: false,
         child: Center(
@@ -363,18 +375,37 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ),
       );
     }
+
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
       sliver: SliverList.builder(
-        itemCount: _transactions.length,
+        itemCount: txState.items.length,
         itemBuilder: (context, index) {
-          return TransactionListTile(transaction: _transactions[index]);
+          return TransactionListTile(transaction: txState.items[index]);
         },
       ),
     );
   }
 
-  Widget _buildHomeTab(BankAccount? currentAccount) {
+  Widget _buildHomeTab({
+    required BackendMode backendMode,
+    required AccountDashboardState accountState,
+    required TransactionHistoryState txState,
+  }) {
+    final currentAccount = accountState.account;
+    final isRemoteMode = backendMode == BackendMode.remote;
+    final isInactiveAccount =
+        currentAccount != null &&
+        currentAccount.status != BankAccountStatus.active;
+    final actionsDisabled = isRemoteMode || isInactiveAccount;
+    final disabledTooltip = isRemoteMode
+        ? 'Unavailable in Remote Mode'
+        : 'Account is ${currentAccount?.status.name}';
+
+    final accountErrorMessage = accountState.failure != null
+        ? _mapFailureMessage(accountState.failure!)
+        : null;
+
     return SafeArea(
       bottom: false,
       child: CustomScrollView(
@@ -390,8 +421,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   const SizedBox(height: 24),
                   BalanceHeroCard(
                     account: currentAccount,
-                    isLoading: _isLoading,
-                    errorMessage: _accountError,
+                    isLoading: accountState.isLoading,
+                    hasNoAccount: accountState.hasNoAccount,
+                    isProvisioning: accountState.isProvisioning,
+                    errorMessage: accountErrorMessage,
+                    onRetry: accountState.failure != null
+                        ? () {
+                            ref
+                                .read(accountDashboardProvider.notifier)
+                                .refresh(showLoadingSpinner: true);
+                          }
+                        : null,
+                    onProvisionAccount: accountState.hasNoAccount
+                        ? () {
+                            ref
+                                .read(accountDashboardProvider.notifier)
+                                .provisionPrimaryAccount();
+                          }
+                        : null,
                   ),
                   const SizedBox(height: 24),
                   Row(
@@ -400,12 +447,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         child: ActionTileButton(
                           title: 'Deposit',
                           icon: Icons.arrow_downward_rounded,
-                          onTap: () {
-                            _showAmountDialog(
-                              title: 'Deposit',
-                              isDeposit: true,
-                            );
-                          },
+                          tooltip: actionsDisabled ? disabledTooltip : null,
+                          onTap: actionsDisabled
+                              ? null
+                              : () {
+                                  _showAmountDialog(
+                                    title: 'Deposit',
+                                    isDeposit: true,
+                                  );
+                                },
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -413,12 +463,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         child: ActionTileButton(
                           title: 'Withdraw',
                           icon: Icons.arrow_upward_rounded,
-                          onTap: () {
-                            _showAmountDialog(
-                              title: 'Withdraw',
-                              isDeposit: false,
-                            );
-                          },
+                          tooltip: actionsDisabled ? disabledTooltip : null,
+                          onTap: actionsDisabled
+                              ? null
+                              : () {
+                                  _showAmountDialog(
+                                    title: 'Withdraw',
+                                    isDeposit: false,
+                                  );
+                                },
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -426,11 +479,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         child: ActionTileButton(
                           title: 'Transfer',
                           icon: Icons.swap_horiz_rounded,
-                          onTap: _showTransferDialog,
+                          tooltip: actionsDisabled ? disabledTooltip : null,
+                          onTap: actionsDisabled ? null : _showTransferDialog,
                         ),
                       ),
                     ],
                   ),
+                  if (isRemoteMode) ...<Widget>[
+                    const SizedBox(height: 12),
+                    Text(
+                      'Deposits, withdrawals, and transfers are currently unavailable in Remote Mode.',
+                      style: AppTextStyles.caption,
+                    ),
+                  ],
                   const SizedBox(height: 28),
                   Text(
                     'Recent Transactions',
@@ -441,7 +502,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             ),
           ),
-          _buildTransactionsSliver(),
+          _buildTransactionsSliver(
+            accountState: accountState,
+            txState: txState,
+          ),
         ],
       ),
     );
@@ -449,9 +513,45 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentAccount = _account;
+    ref.listen<BankingFailure?>(
+      accountDashboardProvider.select((state) => state.failure),
+      (previous, next) {
+        if (next == null || next == previous) return;
+        if (_handleSessionExpiration(next)) return;
+        if (ref.read(accountDashboardProvider).hasNoAccount) {
+          _showMessage(_mapFailureMessage(next));
+        }
+      },
+    );
+
+    ref.listen<BankingFailure?>(
+      transactionHistoryProvider.select(
+        (state) => state.initialFailure ?? state.paginationFailure,
+      ),
+      (previous, next) {
+        if (next == null || next == previous) return;
+        if (_handleSessionExpiration(next)) return;
+        if (ref.read(transactionHistoryProvider).initialFailure != null) {
+          _showMessage(_mapFailureMessage(next));
+        }
+      },
+    );
+
+    final backendMode = ref.watch(backendModeProvider);
+    final accountState = ref.watch(accountDashboardProvider);
+    final txState = ref.watch(transactionHistoryProvider);
     final glassTheme =
         Theme.of(context).extension<AppGlassTheme>() ?? AppGlassTheme.standard;
+
+    final accountErrorMessage = accountState.failure != null
+        ? _mapFailureMessage(accountState.failure!)
+        : null;
+    final txInitialErrorMessage = txState.initialFailure != null
+        ? _mapFailureMessage(txState.initialFailure!)
+        : null;
+    final txPaginationErrorMessage = txState.paginationFailure != null
+        ? _mapFailureMessage(txState.paginationFailure!)
+        : null;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -459,16 +559,54 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         child: IndexedStack(
           index: _selectedIndex,
           children: <Widget>[
-            _buildHomeTab(currentAccount),
+            _buildHomeTab(
+              backendMode: backendMode,
+              accountState: accountState,
+              txState: txState,
+            ),
             ActivityTabView(
-              transactions: _transactions,
-              isLoading: _isLoading,
+              transactions: txState.items,
+              isLoading: accountState.isLoading || txState.isInitialLoading,
+              errorMessage: txInitialErrorMessage,
+              onRetry: txState.initialFailure != null
+                  ? () {
+                      ref
+                          .read(transactionHistoryProvider.notifier)
+                          .refresh(showLoadingSpinner: true);
+                    }
+                  : null,
+              hasMore: txState.hasMore,
+              isLoadingMore: txState.isLoadingMore,
+              paginationErrorMessage: txPaginationErrorMessage,
+              onLoadMore: txState.hasMore
+                  ? () {
+                      ref
+                          .read(transactionHistoryProvider.notifier)
+                          .loadNextPage();
+                    }
+                  : null,
               onLogout: _logout,
             ),
             AccountTabView(
-              account: currentAccount,
-              isLoading: _isLoading,
-              errorMessage: _accountError,
+              account: accountState.account,
+              isLoading: accountState.isLoading,
+              hasNoAccount: accountState.hasNoAccount,
+              isProvisioning: accountState.isProvisioning,
+              errorMessage: accountErrorMessage,
+              onRetry: accountState.failure != null
+                  ? () {
+                      ref
+                          .read(accountDashboardProvider.notifier)
+                          .refresh(showLoadingSpinner: true);
+                    }
+                  : null,
+              onProvisionAccount: accountState.hasNoAccount
+                  ? () {
+                      ref
+                          .read(accountDashboardProvider.notifier)
+                          .provisionPrimaryAccount();
+                    }
+                  : null,
               onLogout: _logout,
             ),
           ],

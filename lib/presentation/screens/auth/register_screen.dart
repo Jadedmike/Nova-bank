@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/providers/banking_providers.dart';
+import '../../../app/providers/dashboard_providers.dart';
 import '../../../core/domain/entities/registration_result.dart';
 import '../../../core/errors/result.dart';
 import '../../../core/theme/app_colors.dart';
@@ -77,6 +78,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         case Success<RegistrationResult>(:final value):
           switch (value) {
             case RegistrationAuthenticated():
+              ref.read(authSessionEpochProvider.notifier).bump();
               Navigator.of(context).pushReplacement(
                 MaterialPageRoute(builder: (_) => const DashboardScreen()),
               );

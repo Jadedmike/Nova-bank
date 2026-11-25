@@ -8,18 +8,112 @@ import '../../widgets/dashboard_tab_header.dart';
 import '../../widgets/transaction_list_tile.dart';
 
 /// Dedicated Activity tab displaying the account's transaction history in the
-/// exact order provided, along with loading and empty states.
+/// exact order provided, along with loading, empty, error, and pagination
+/// states.
 class ActivityTabView extends StatelessWidget {
   final List<BankTransaction> transactions;
   final bool isLoading;
+  final String? errorMessage;
+  final VoidCallback? onRetry;
+  final bool hasMore;
+  final bool isLoadingMore;
+  final String? paginationErrorMessage;
+  final VoidCallback? onLoadMore;
   final VoidCallback onLogout;
 
   const ActivityTabView({
     super.key,
     required this.transactions,
     required this.isLoading,
+    this.errorMessage,
+    this.onRetry,
+    this.hasMore = false,
+    this.isLoadingMore = false,
+    this.paginationErrorMessage,
+    this.onLoadMore,
     required this.onLogout,
   });
+
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (notification is! ScrollUpdateNotification ||
+        notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    if (!hasMore ||
+        isLoadingMore ||
+        paginationErrorMessage != null ||
+        onLoadMore == null) {
+      return false;
+    }
+    if (notification.metrics.pixels >=
+        notification.metrics.maxScrollExtent - 120) {
+      onLoadMore!();
+    }
+    return false;
+  }
+
+  Widget _buildPaginationFooter(AppGlassTheme glassTheme) {
+    if (isLoadingMore) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(24, 4, 24, 24),
+        child: Center(
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(strokeWidth: 2.5),
+          ),
+        ),
+      );
+    }
+
+    if (paginationErrorMessage != null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: glassTheme.glassBorder),
+          ),
+          child: Row(
+            children: <Widget>[
+              const Icon(
+                Icons.error_outline,
+                size: 18,
+                color: AppColors.danger,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  paginationErrorMessage!,
+                  style: AppTextStyles.bodySecondary.copyWith(
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              if (onLoadMore != null)
+                TextButton(onPressed: onLoadMore, child: const Text('Retry')),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (hasMore && onLoadMore != null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+        child: Center(
+          child: TextButton(
+            onPressed: onLoadMore,
+            child: const Text('Load More'),
+          ),
+        ),
+      );
+    }
+
+    return const SizedBox.shrink();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,84 +122,137 @@ class ActivityTabView extends StatelessWidget {
 
     return SafeArea(
       bottom: false,
-      child: CustomScrollView(
-        slivers: <Widget>[
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const SizedBox(height: 16),
-                  DashboardTabHeader(
-                    title: 'Activity',
-                    subtitle: 'Transaction history',
-                    onLogout: onLogout,
-                  ),
-                  const SizedBox(height: 24),
-                ],
-              ),
-            ),
-          ),
-          if (isLoading)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (transactions.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 24,
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: <Color>[
-                              glassTheme.glassSurfaceStart,
-                              glassTheme.glassSurfaceEnd,
-                            ],
-                          ),
-                          shape: BoxShape.circle,
-                          border: Border.all(color: glassTheme.glassBorder),
-                        ),
-                        child: const Icon(
-                          Icons.receipt_long_outlined,
-                          size: 28,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'No transactions yet',
-                        style: AppTextStyles.bodySecondary,
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _handleScrollNotification,
+        child: CustomScrollView(
+          slivers: <Widget>[
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const SizedBox(height: 16),
+                    DashboardTabHeader(
+                      title: 'Activity',
+                      subtitle: 'Transaction history',
+                      onLogout: onLogout,
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                 ),
               ),
-            )
-          else
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-              sliver: SliverList.builder(
-                itemCount: transactions.length,
-                itemBuilder: (context, index) {
-                  return TransactionListTile(transaction: transactions[index]);
-                },
-              ),
             ),
-        ],
+            if (isLoading)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (errorMessage != null && transactions.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 24,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        const Icon(
+                          Icons.error_outline,
+                          size: 28,
+                          color: AppColors.danger,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          errorMessage!,
+                          style: AppTextStyles.bodySecondary.copyWith(
+                            color: AppColors.textPrimary,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        if (onRetry != null) ...<Widget>[
+                          const SizedBox(height: 12),
+                          TextButton.icon(
+                            onPressed: onRetry,
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text('Retry'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else if (transactions.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 24,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: <Color>[
+                                glassTheme.glassSurfaceStart,
+                                glassTheme.glassSurfaceEnd,
+                              ],
+                            ),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: glassTheme.glassBorder),
+                          ),
+                          child: const Icon(
+                            Icons.receipt_long_outlined,
+                            size: 28,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No transactions yet',
+                          style: AppTextStyles.bodySecondary,
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else ...<Widget>[
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  0,
+                  24,
+                  (hasMore || isLoadingMore || paginationErrorMessage != null)
+                      ? 8
+                      : 24,
+                ),
+                sliver: SliverList.builder(
+                  itemCount: transactions.length,
+                  itemBuilder: (context, index) {
+                    return TransactionListTile(
+                      transaction: transactions[index],
+                    );
+                  },
+                ),
+              ),
+              if (hasMore || isLoadingMore || paginationErrorMessage != null)
+                SliverToBoxAdapter(child: _buildPaginationFooter(glassTheme)),
+            ],
+          ],
+        ),
       ),
     );
   }

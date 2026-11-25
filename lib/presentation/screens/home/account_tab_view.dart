@@ -8,20 +8,36 @@ import '../../widgets/dashboard_tab_header.dart';
 import '../../widgets/glass_container.dart';
 
 /// Dedicated Account tab displaying real [BankAccount] details, loading state,
-/// and error state.
+/// empty account state, and error state.
 class AccountTabView extends StatelessWidget {
   final BankAccount? account;
   final bool isLoading;
+  final bool hasNoAccount;
+  final bool isProvisioning;
   final String? errorMessage;
   final VoidCallback onLogout;
+  final VoidCallback? onRetry;
+  final VoidCallback? onProvisionAccount;
 
   const AccountTabView({
     super.key,
     required this.account,
     required this.isLoading,
+    this.hasNoAccount = false,
+    this.isProvisioning = false,
     required this.errorMessage,
     required this.onLogout,
+    this.onRetry,
+    this.onProvisionAccount,
   });
+
+  String _formatStatus(BankAccountStatus status) {
+    return switch (status) {
+      BankAccountStatus.active => 'Active',
+      BankAccountStatus.frozen => 'Frozen',
+      BankAccountStatus.closed => 'Closed',
+    };
+  }
 
   Widget _buildDetailRow({required String label, required String value}) {
     return Padding(
@@ -77,6 +93,76 @@ class AccountTabView extends StatelessWidget {
                         child: CircularProgressIndicator(),
                       ),
                     )
+                  else if (currentAccount == null && hasNoAccount)
+                    GlassContainer(
+                      useBlur: true,
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(20),
+                      borderRadius: BorderRadius.circular(20),
+                      borderColor: glassTheme.glassHighlightBorder,
+                      boxShadow: const <BoxShadow>[
+                        BoxShadow(
+                          color: AppColors.glassShadow,
+                          blurRadius: 24,
+                          offset: Offset(0, 10),
+                        ),
+                      ],
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              const Icon(
+                                Icons.account_balance_wallet_outlined,
+                                size: 20,
+                                color: AppColors.primary,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'No bank account found yet.',
+                                  style: AppTextStyles.bodySecondary.copyWith(
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (onProvisionAccount != null) ...<Widget>[
+                            const SizedBox(height: 16),
+                            ElevatedButton(
+                              onPressed: isProvisioning
+                                  ? null
+                                  : onProvisionAccount,
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(0, 44),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 10,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  if (isProvisioning) ...<Widget>[
+                                    const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  const Text('Create Primary Account'),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    )
                   else if (currentAccount == null)
                     GlassContainer(
                       useBlur: true,
@@ -91,23 +177,36 @@ class AccountTabView extends StatelessWidget {
                           offset: Offset(0, 10),
                         ),
                       ],
-                      child: Row(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          const Icon(
-                            Icons.error_outline,
-                            size: 20,
-                            color: AppColors.danger,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              errorMessage ?? 'Account unavailable',
-                              style: AppTextStyles.bodySecondary.copyWith(
-                                color: AppColors.textPrimary,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              const Icon(
+                                Icons.error_outline,
+                                size: 20,
+                                color: AppColors.danger,
                               ),
-                            ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  errorMessage ?? 'Account unavailable',
+                                  style: AppTextStyles.bodySecondary.copyWith(
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
+                          if (onRetry != null) ...<Widget>[
+                            const SizedBox(height: 12),
+                            TextButton.icon(
+                              onPressed: onRetry,
+                              icon: const Icon(Icons.refresh_rounded, size: 18),
+                              label: const Text('Retry'),
+                            ),
+                          ],
                         ],
                       ),
                     )
@@ -135,7 +234,12 @@ class AccountTabView extends StatelessWidget {
                           const SizedBox(height: 8),
                           _buildDetailRow(
                             label: 'Account ID',
-                            value: currentAccount.id,
+                            value: currentAccount.accountNumber,
+                          ),
+                          const Divider(color: AppColors.divider),
+                          _buildDetailRow(
+                            label: 'Status',
+                            value: _formatStatus(currentAccount.status),
                           ),
                           const Divider(color: AppColors.divider),
                           _buildDetailRow(

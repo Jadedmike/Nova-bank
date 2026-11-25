@@ -9,21 +9,45 @@ import 'glass_container.dart';
 /// Displays the authenticated user's primary [BankAccount] balance and
 /// identifier in a Navy & Cyan hero card.
 class BalanceHeroCard extends StatelessWidget {
-  /// Loaded account to display, or `null` when loading or unavailable.
+  /// Loaded account to display, or `null` when loading, empty, or unavailable.
   final BankAccount? account;
 
   /// Whether account data is currently being fetched.
   final bool isLoading;
 
-  /// Optional error message shown when [account] is unavailable.
+  /// Whether the authenticated user has no provisioned account yet.
+  final bool hasNoAccount;
+
+  /// Whether primary account provisioning is currently in flight.
+  final bool isProvisioning;
+
+  /// Optional error message shown when [account] failed to load.
   final String? errorMessage;
+
+  /// Optional callback to retry loading the account after a failure.
+  final VoidCallback? onRetry;
+
+  /// Optional callback to explicitly provision a primary account when absent.
+  final VoidCallback? onProvisionAccount;
 
   const BalanceHeroCard({
     super.key,
     this.account,
     this.isLoading = false,
+    this.hasNoAccount = false,
+    this.isProvisioning = false,
     this.errorMessage,
+    this.onRetry,
+    this.onProvisionAccount,
   });
+
+  String _formatStatus(BankAccountStatus status) {
+    return switch (status) {
+      BankAccountStatus.active => 'Active',
+      BankAccountStatus.frozen => 'Frozen',
+      BankAccountStatus.closed => 'Closed',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +79,29 @@ class BalanceHeroCard extends StatelessWidget {
                   style: AppTextStyles.bodySecondary,
                 ),
               ),
-              if (!isLoading && loadedAccount != null)
+              if (!isLoading && loadedAccount != null) ...<Widget>[
+                if (loadedAccount.status !=
+                    BankAccountStatus.active) ...<Widget>[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceSecondary,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: AppColors.danger),
+                    ),
+                    child: Text(
+                      _formatStatus(loadedAccount.status),
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.danger,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -73,6 +119,7 @@ class BalanceHeroCard extends StatelessWidget {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
           const SizedBox(height: 12),
@@ -97,14 +144,62 @@ class BalanceHeroCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Account ID: ${loadedAccount.id}',
+                    'Account ID: ${loadedAccount.accountNumber}',
                     style: AppTextStyles.accountId,
                     softWrap: true,
                   ),
                 ),
               ],
             ),
-          ] else
+          ] else if (hasNoAccount) ...<Widget>[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Icon(
+                  Icons.account_balance_wallet_outlined,
+                  size: 20,
+                  color: AppColors.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'No bank account found yet.',
+                    style: AppTextStyles.bodySecondary.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                    softWrap: true,
+                  ),
+                ),
+              ],
+            ),
+            if (onProvisionAccount != null) ...<Widget>[
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: isProvisioning ? null : onProvisionAccount,
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (isProvisioning) ...<Widget>[
+                      const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    const Text('Create Primary Account'),
+                  ],
+                ),
+              ),
+            ],
+          ] else ...<Widget>[
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -125,6 +220,15 @@ class BalanceHeroCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (onRetry != null) ...<Widget>[
+              const SizedBox(height: 12),
+              TextButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Retry'),
+              ),
+            ],
+          ],
         ],
       ),
     );

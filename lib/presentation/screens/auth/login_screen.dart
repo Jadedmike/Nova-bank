@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/providers/banking_providers.dart';
+import '../../../app/providers/dashboard_providers.dart';
 import '../../../core/domain/entities/user.dart';
 import '../../../core/errors/result.dart';
 import '../../../core/theme/app_colors.dart';
@@ -61,6 +62,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
       switch (result) {
         case Success<User>():
+          ref.read(authSessionEpochProvider.notifier).bump();
           Navigator.of(context).pushReplacement(
             MaterialPageRoute(builder: (_) => const DashboardScreen()),
           );
