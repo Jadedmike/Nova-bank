@@ -21,6 +21,7 @@ import 'package:bank_systm/data/repositories/mock_auth_repository.dart';
 import 'package:bank_systm/data/repositories/mock_transaction_repository.dart';
 import 'package:bank_systm/data/repositories/supabase_account_repository.dart';
 import 'package:bank_systm/data/repositories/supabase_auth_repository.dart';
+import 'package:bank_systm/data/repositories/supabase_transaction_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
@@ -302,7 +303,7 @@ void main() {
     );
 
     test(
-      'F. BackendMode.remote resolves SupabaseAuthRepository and SupabaseAccountRepository via supabaseClientProvider and keeps transactionRepositoryProvider unimplemented without touching mockBankingApiProvider',
+      'F. BackendMode.remote resolves SupabaseAuthRepository, SupabaseAccountRepository, and SupabaseTransactionRepository via supabaseClientProvider without touching mockBankingApiProvider',
       () {
         final fakeClient = SupabaseClient(
           'https://demo-project.supabase.co',
@@ -327,19 +328,9 @@ void main() {
           container.read(accountRepositoryProvider),
           isA<SupabaseAccountRepository>(),
         );
-
         expect(
-          () => container.read(transactionRepositoryProvider),
-          throwsA(
-            predicate<Object>(
-              (error) =>
-                  error is RemoteBackendUnavailableException ||
-                  error.toString().contains(
-                    'RemoteBackendUnavailableException',
-                  ),
-              'a RemoteBackendUnavailableException',
-            ),
-          ),
+          container.read(transactionRepositoryProvider),
+          isA<SupabaseTransactionRepository>(),
         );
       },
     );
@@ -475,6 +466,10 @@ void main() {
         expect(
           container.read(accountRepositoryProvider),
           isA<MockAccountRepository>(),
+        );
+        expect(
+          container.read(transactionRepositoryProvider),
+          isA<MockTransactionRepository>(),
         );
       },
     );
