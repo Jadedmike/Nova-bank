@@ -439,5 +439,102 @@ void main() {
       expect(causeText, isNot(contains('dbpass')));
       expect(causeText, isNot(contains('tok_db_leak_2')));
     });
+
+    test(
+      'maps RPC SQLSTATE 28000, P0002, 22023, primary_account_currency_conflict, and getSession Auth exceptions',
+      () {
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Authentication required',
+              code: '28000',
+              details: 'unauthenticated',
+            ),
+            trace,
+            operation: 'provision_primary_account',
+          ),
+          const UnauthenticatedFailure(code: 'session_expired'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'User profile not found',
+              code: 'P0002',
+              details: 'profile_not_found',
+            ),
+            trace,
+            operation: 'provision_primary_account',
+          ),
+          const NotFoundFailure(resource: 'profile'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Unsupported currency code',
+              code: '22023',
+              details: 'unsupported_currency',
+            ),
+            trace,
+            operation: 'provision_primary_account',
+          ),
+          const ValidationFailure(field: 'currencyCode', code: 'invalid'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message:
+                  'Primary account already exists with a different currency',
+              code: '23505',
+              details: 'primary_account_currency_conflict',
+            ),
+            trace,
+            operation: 'provision_primary_account',
+          ),
+          const ConflictFailure(
+            resource: 'account',
+            code: 'primary_account_currency_conflict',
+          ),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            AuthRetryableFetchException(message: 'Network down during refresh'),
+            trace,
+          ),
+          isA<NetworkFailure>(),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            AuthUnknownException(
+              message: 'Refresh timed out',
+              originalError: TimeoutException('Deadline exceeded'),
+            ),
+            trace,
+            operation: 'get_accounts',
+          ),
+          isA<TimeoutFailure>().having(
+            (f) => f.operation,
+            'operation',
+            'get_accounts',
+          ),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const AuthApiException(
+              'Refresh token not found',
+              statusCode: '400',
+              code: 'refresh_token_not_found',
+            ),
+            trace,
+          ),
+          const UnauthenticatedFailure(code: 'session_expired'),
+        );
+      },
+    );
   });
 }

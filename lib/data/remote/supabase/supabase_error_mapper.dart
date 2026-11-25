@@ -104,9 +104,8 @@ final class SupabaseErrorMapper {
       return NetworkFailure(cause: _redactSensitiveText(error.toString()));
     }
 
-    if (error is AuthSessionMissingException ||
-        error is AuthInvalidJwtException) {
-      return const UnauthenticatedFailure(code: 'session_expired');
+    if (error is AuthException) {
+      return mapAuthError(error, stackTrace, operation: operation);
     }
 
     if (error is PostgrestException) {
@@ -125,14 +124,33 @@ final class SupabaseErrorMapper {
     required String operation,
   }) {
     final code = error.code?.trim().toUpperCase();
+    final detailsText = error.details?.toString().trim().toLowerCase() ?? '';
 
     switch (code) {
+      // PostgreSQL SQLSTATE 28000: invalid_authorization_specification (NULL auth.uid()).
+      case '28000':
+        return const UnauthenticatedFailure(code: 'session_expired');
+
+      // PostgreSQL SQLSTATE P0002: no_data_found (e.g. missing profile on provisioning).
+      case 'P0002':
+        return const NotFoundFailure(resource: 'profile');
+
+      // PostgreSQL SQLSTATE 22023: invalid_parameter_value (e.g. unsupported currency).
+      case '22023':
+        return const ValidationFailure(field: 'currencyCode', code: 'invalid');
+
       // PostgreSQL SQLSTATE 42501: insufficient_privilege / RLS write denial.
       case '42501':
         return UnauthorizedFailure(resource: operation, action: 'database');
 
       // PostgreSQL SQLSTATE 23505: unique_violation.
       case '23505':
+        if (detailsText.contains('primary_account_currency_conflict')) {
+          return const ConflictFailure(
+            resource: 'account',
+            code: 'primary_account_currency_conflict',
+          );
+        }
         return ConflictFailure(resource: operation, code: 'unique_violation');
 
       // PostgreSQL SQLSTATE 22P02: invalid_text_representation (e.g. bad UUID).

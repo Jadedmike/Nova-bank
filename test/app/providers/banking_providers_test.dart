@@ -19,6 +19,7 @@ import 'package:bank_systm/data/mock_backend/mock_banking_api.dart';
 import 'package:bank_systm/data/repositories/mock_account_repository.dart';
 import 'package:bank_systm/data/repositories/mock_auth_repository.dart';
 import 'package:bank_systm/data/repositories/mock_transaction_repository.dart';
+import 'package:bank_systm/data/repositories/supabase_account_repository.dart';
 import 'package:bank_systm/data/repositories/supabase_auth_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -301,7 +302,7 @@ void main() {
     );
 
     test(
-      'F. BackendMode.remote resolves SupabaseAuthRepository via supabaseClientProvider and keeps account/transaction repos unimplemented without touching mockBankingApiProvider',
+      'F. BackendMode.remote resolves SupabaseAuthRepository and SupabaseAccountRepository via supabaseClientProvider and keeps transactionRepositoryProvider unimplemented without touching mockBankingApiProvider',
       () {
         final fakeClient = SupabaseClient(
           'https://demo-project.supabase.co',
@@ -322,25 +323,24 @@ void main() {
           container.read(authRepositoryProvider),
           isA<SupabaseAuthRepository>(),
         );
+        expect(
+          container.read(accountRepositoryProvider),
+          isA<SupabaseAccountRepository>(),
+        );
 
-        for (final provider in <Provider<Object>>[
-          accountRepositoryProvider,
-          transactionRepositoryProvider,
-        ]) {
-          expect(
-            () => container.read(provider),
-            throwsA(
-              predicate<Object>(
-                (error) =>
-                    error is RemoteBackendUnavailableException ||
-                    error.toString().contains(
-                      'RemoteBackendUnavailableException',
-                    ),
-                'a RemoteBackendUnavailableException',
-              ),
+        expect(
+          () => container.read(transactionRepositoryProvider),
+          throwsA(
+            predicate<Object>(
+              (error) =>
+                  error is RemoteBackendUnavailableException ||
+                  error.toString().contains(
+                    'RemoteBackendUnavailableException',
+                  ),
+              'a RemoteBackendUnavailableException',
             ),
-          );
-        }
+          ),
+        );
       },
     );
 
@@ -471,6 +471,10 @@ void main() {
         expect(
           container.read(authRepositoryProvider),
           isA<MockAuthRepository>(),
+        );
+        expect(
+          container.read(accountRepositoryProvider),
+          isA<MockAccountRepository>(),
         );
       },
     );

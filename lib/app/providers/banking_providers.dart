@@ -5,10 +5,12 @@ import '../../core/domain/repositories/account_repository.dart';
 import '../../core/domain/repositories/auth_repository.dart';
 import '../../core/domain/repositories/transaction_repository.dart';
 import '../../data/mock_backend/mock_banking_api.dart';
+import '../../data/remote/datasources/supabase_account_datasource.dart';
 import '../../data/remote/datasources/supabase_auth_datasource.dart';
 import '../../data/repositories/mock_account_repository.dart';
 import '../../data/repositories/mock_auth_repository.dart';
 import '../../data/repositories/mock_transaction_repository.dart';
+import '../../data/repositories/supabase_account_repository.dart';
 import '../../data/repositories/supabase_auth_repository.dart';
 import '../backend_mode.dart';
 
@@ -50,6 +52,13 @@ final supabaseAuthDataSourceProvider = Provider<SupabaseAuthDataSource>((ref) {
   return SupabaseAuthDataSource(client: ref.watch(supabaseClientProvider));
 });
 
+/// Provides [SupabaseAccountDataSource] using the injected [supabaseClientProvider].
+final supabaseAccountDataSourceProvider = Provider<SupabaseAccountDataSource>((
+  ref,
+) {
+  return SupabaseAccountDataSource(client: ref.watch(supabaseClientProvider));
+});
+
 /// Provides [AuthRepository] for the active [backendModeProvider].
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   switch (ref.watch(backendModeProvider)) {
@@ -68,8 +77,8 @@ final accountRepositoryProvider = Provider<AccountRepository>((ref) {
     case BackendMode.mock:
       return MockAccountRepository(api: ref.watch(mockBankingApiProvider));
     case BackendMode.remote:
-      throw const RemoteBackendUnavailableException(
-        'AccountRepository for BackendMode.remote is not implemented yet.',
+      return SupabaseAccountRepository(
+        dataSource: ref.watch(supabaseAccountDataSourceProvider),
       );
   }
 });
