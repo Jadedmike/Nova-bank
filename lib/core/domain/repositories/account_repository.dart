@@ -3,12 +3,28 @@ import '../entities/bank_account.dart';
 import '../entities/transfer_receipt.dart';
 import '../money.dart';
 
-/// Domain contract for bank account queries and balance-mutating operations.
+/// Domain contract for bank account queries, provisioning, and
+/// balance-mutating operations.
 ///
 /// Implementations are responsible for enforcing positive amounts, ownership
 /// under the active authenticated session, sufficient funds, recipient
 /// verification, and atomic balance + transaction persistence.
 abstract interface class AccountRepository {
+  /// Returns all [BankAccount] records owned by the currently authenticated
+  /// user, or an empty list when the user has not provisioned an account yet.
+  Future<Result<List<BankAccount>>> getAccounts();
+
+  /// Returns the [BankAccount] matching [accountId] owned by the currently
+  /// authenticated user, or [NotFoundFailure] if absent or inaccessible.
+  Future<Result<BankAccount>> getAccountById({required String accountId});
+
+  /// Idempotently provisions a zero-balance primary [BankAccount] in
+  /// [currencyCode] for the currently authenticated user, returning the
+  /// existing primary account if one already exists.
+  Future<Result<BankAccount>> provisionPrimaryAccount({
+    String currencyCode = 'USD',
+  });
+
   /// Returns the primary [BankAccount] owned by the currently authenticated
   /// user, or `null` if unavailable.
   Future<Result<BankAccount?>> getCurrentAccount();

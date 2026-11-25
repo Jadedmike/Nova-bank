@@ -44,6 +44,7 @@ class _FakeAccountRepository implements AccountRepository {
         BankAccount(
           id: 'NB-FAKE',
           ownerUserId: 'fake-usr',
+          accountNumber: 'NB-FAKE',
           balance: Money.fromMinorUnits(77700, currencyCode: 'USD'),
         ),
       );
@@ -66,6 +67,9 @@ class _FakeTransactionRepository implements TransactionRepository {
       description: 'Fake transaction',
     ),
   ]);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {

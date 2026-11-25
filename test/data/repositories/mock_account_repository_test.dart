@@ -17,9 +17,22 @@ import 'package:hive/hive.dart';
 class _SpyMockBankingApi implements MockBankingApi {
   final List<String> calls = <String>[];
   Money? lastAmount;
+  String? lastAccountId;
+  String? lastCurrencyCode;
   String? lastRecipientAccountId;
   String? lastIdempotencyKey;
 
+  Result<List<BankAccount>> getAccountsResult =
+      const Failure<List<BankAccount>>(
+        UnauthenticatedFailure(code: 'session_required'),
+      );
+  Result<BankAccount> getAccountByIdResult = const Failure<BankAccount>(
+    UnauthenticatedFailure(code: 'session_required'),
+  );
+  Result<BankAccount> provisionPrimaryAccountResult =
+      const Failure<BankAccount>(
+        UnauthenticatedFailure(code: 'session_required'),
+      );
   Result<BankAccount?> getCurrentAccountResult = const Failure<BankAccount?>(
     UnauthenticatedFailure(code: 'session_required'),
   );
@@ -32,6 +45,30 @@ class _SpyMockBankingApi implements MockBankingApi {
   Result<TransferReceipt> transferResult = const Failure<TransferReceipt>(
     UnauthenticatedFailure(code: 'session_required'),
   );
+
+  @override
+  Future<Result<List<BankAccount>>> getAccounts() async {
+    calls.add('getAccounts');
+    return getAccountsResult;
+  }
+
+  @override
+  Future<Result<BankAccount>> getAccountById({
+    required String accountId,
+  }) async {
+    calls.add('getAccountById');
+    lastAccountId = accountId;
+    return getAccountByIdResult;
+  }
+
+  @override
+  Future<Result<BankAccount>> provisionPrimaryAccount({
+    String currencyCode = 'USD',
+  }) async {
+    calls.add('provisionPrimaryAccount');
+    lastCurrencyCode = currencyCode;
+    return provisionPrimaryAccountResult;
+  }
 
   @override
   Future<Result<BankAccount?>> getCurrentAccount() async {
@@ -98,6 +135,7 @@ void main() {
           BankAccount(
             id: 'NB-200001',
             ownerUserId: 'usr-1',
+            accountNumber: 'NB-200001',
             balance: usd(500000),
           ),
         );
@@ -131,6 +169,7 @@ void main() {
           BankAccount(
             id: 'NB-200001',
             ownerUserId: 'usr-1',
+            accountNumber: 'NB-200001',
             balance: usd(525050),
           ),
         );
@@ -172,6 +211,7 @@ void main() {
           BankAccount(
             id: 'NB-200001',
             ownerUserId: 'usr-1',
+            accountNumber: 'NB-200001',
             balance: usd(490000),
           ),
         );
@@ -251,6 +291,43 @@ void main() {
         expect(identical(spyApi.lastAmount, invalidAmount), isTrue);
         expect(spyApi.lastIdempotencyKey, 'tr-2');
         expect(identical(failed, expectedFailure), isTrue);
+      },
+    );
+
+    test(
+      'getAccounts, getAccountById, and provisionPrimaryAccount delegate directly to MockBankingApi',
+      () async {
+        final account = BankAccount(
+          id: 'NB-200001',
+          ownerUserId: 'usr-1',
+          accountNumber: 'NB-200001',
+          balance: usd(0),
+        );
+        final expectedAccounts = Success<List<BankAccount>>(<BankAccount>[
+          account,
+        ]);
+        final expectedById = Success<BankAccount>(account);
+        final expectedProvisioned = Success<BankAccount>(account);
+
+        spyApi.getAccountsResult = expectedAccounts;
+        spyApi.getAccountByIdResult = expectedById;
+        spyApi.provisionPrimaryAccountResult = expectedProvisioned;
+
+        final accountsRes = await repository.getAccounts();
+        final byIdRes = await repository.getAccountById(accountId: 'NB-200001');
+        final provisionRes = await repository.provisionPrimaryAccount(
+          currencyCode: 'USD',
+        );
+
+        expect(
+          spyApi.calls,
+          equals(['getAccounts', 'getAccountById', 'provisionPrimaryAccount']),
+        );
+        expect(spyApi.lastAccountId, 'NB-200001');
+        expect(spyApi.lastCurrencyCode, 'USD');
+        expect(identical(accountsRes, expectedAccounts), isTrue);
+        expect(identical(byIdRes, expectedById), isTrue);
+        expect(identical(provisionRes, expectedProvisioned), isTrue);
       },
     );
   });
@@ -440,6 +517,220 @@ void main() {
             (finalState['accounts'] as Map<String, dynamic>)['NB-100001']
                 as Map<String, dynamic>;
         expect(finalDemo['balanceMinorUnits'], 155075);
+      },
+    );
+
+    test(
+      'supports getAccounts (empty/one/multiple), getAccountById (found/not found/cross-user), and idempotent zero-balance provisionPrimaryAccount',
+      () async {
+        // 1. Register user and verify getAccounts returns one account and getAccountById finds it.
+        final reg = await api.register(
+          email: 'alice@example.com',
+          password: 'secret123',
+        );
+        final alice = reg.valueOrNull!;
+
+        final oneAccount = (await repository.getAccounts()).valueOrNull!;
+        expect(oneAccount, hasLength(1));
+        expect(oneAccount.first.id, 'NB-200001');
+        expect(oneAccount.first.accountNumber, 'NB-200001');
+        expect(oneAccount.first.status, BankAccountStatus.active);
+
+        final foundById = await repository.getAccountById(
+          accountId: 'NB-200001',
+        );
+        expect(foundById.valueOrNull, equals(oneAccount.first));
+
+        // Cross-user (demo account) and nonexistent account both return NotFoundFailure.
+        expect(
+          (await repository.getAccountById(
+            accountId: 'NB-100001',
+          )).failureOrNull,
+          const NotFoundFailure(resource: 'account', identifier: 'NB-100001'),
+        );
+        expect(
+          (await repository.getAccountById(
+            accountId: 'NB-999999',
+          )).failureOrNull,
+          const NotFoundFailure(resource: 'account', identifier: 'NB-999999'),
+        );
+
+        // 2. provisionPrimaryAccount is idempotent when an account already exists.
+        final existingProvisioned =
+            (await repository.provisionPrimaryAccount()).valueOrNull!;
+        expect(existingProvisioned, equals(oneAccount.first));
+
+        // 3. Remove Alice's account from store to test empty getAccounts and zero-balance provisioning.
+        await store.update<void>((state) {
+          final accounts = state['accounts'] as Map<String, dynamic>;
+          final txByAcc =
+              state['transactionsByAccount'] as Map<String, dynamic>;
+          accounts.remove('NB-200001');
+          txByAcc.remove('NB-200001');
+          return (nextState: state, result: null);
+        });
+
+        final emptyAccounts = (await repository.getAccounts()).valueOrNull!;
+        expect(emptyAccounts, isEmpty);
+
+        final newlyProvisioned =
+            (await repository.provisionPrimaryAccount()).valueOrNull!;
+        expect(newlyProvisioned.ownerUserId, alice.id);
+        expect(newlyProvisioned.balance, Money.zero(currencyCode: 'USD'));
+        expect(newlyProvisioned.accountNumber, startsWith('NB-'));
+        expect(newlyProvisioned.status, BankAccountStatus.active);
+
+        // Repeated call returns the exact same account without creating a duplicate.
+        final repeatedProvision =
+            (await repository.provisionPrimaryAccount()).valueOrNull!;
+        expect(repeatedProvision, equals(newlyProvisioned));
+        expect((await repository.getAccounts()).valueOrNull, hasLength(1));
+
+        // 4. Multiple accounts owned by Alice are all returned by getAccounts.
+        await store.update<void>((state) {
+          final accounts = state['accounts'] as Map<String, dynamic>;
+          final txByAcc =
+              state['transactionsByAccount'] as Map<String, dynamic>;
+          accounts['NB-200099'] = <String, dynamic>{
+            'id': 'NB-200099',
+            'accountNumber': 'NB-200099',
+            'ownerUserId': alice.id,
+            'balanceMinorUnits': 0,
+            'currencyCode': 'USD',
+            'fractionalDigits': 2,
+            'status': 'frozen',
+          };
+          txByAcc['NB-200099'] = <dynamic>[];
+          return (nextState: state, result: null);
+        });
+
+        final multiAccounts = (await repository.getAccounts()).valueOrNull!;
+        expect(multiAccounts, hasLength(2));
+        expect(
+          multiAccounts.map((a) => a.accountNumber).toList(),
+          containsAll(<String>[newlyProvisioned.accountNumber, 'NB-200099']),
+        );
+        expect(
+          (await repository.getAccountById(
+            accountId: 'NB-200099',
+          )).valueOrNull?.status,
+          BankAccountStatus.frozen,
+        );
+      },
+    );
+
+    test(
+      'M-01: provisionPrimaryAccount rejects store-config currency mismatch without mutating state and preserves reopenability',
+      () async {
+        await api.register(email: 'alice@example.com', password: 'secret123');
+        await store.update<void>((state) {
+          (state['accounts'] as Map<String, dynamic>).remove('NB-200001');
+          (state['transactionsByAccount'] as Map<String, dynamic>).remove(
+            'NB-200001',
+          );
+          return (nextState: state, result: null);
+        });
+
+        final mismatch = await repository.provisionPrimaryAccount(
+          currencyCode: 'eur',
+        );
+        expect(
+          mismatch.failureOrNull,
+          const ValidationFailure(
+            field: 'currencyCode',
+            code: 'currency_mismatch',
+          ),
+        );
+
+        final invalid = await repository.provisionPrimaryAccount(
+          currencyCode: 'ZZZ',
+        );
+        expect(
+          invalid.failureOrNull,
+          const ValidationFailure(field: 'currencyCode', code: 'invalid'),
+        );
+
+        // No account was created and store.initialize() still succeeds cleanly.
+        expect((await repository.getAccounts()).valueOrNull, isEmpty);
+        await expectLater(store.initialize(), completes);
+
+        // Matching configured currency succeeds with zero balance and remains idempotent.
+        final provisioned = (await repository.provisionPrimaryAccount(
+          currencyCode: 'usd',
+        )).valueOrNull!;
+        expect(provisioned.balance, Money.zero(currencyCode: 'USD'));
+        expect(
+          (await repository.provisionPrimaryAccount()).valueOrNull,
+          equals(provisioned),
+        );
+      },
+    );
+
+    test(
+      'L-01: persists explicit accountNumber/status on new records and decodes legacy Hive records without them',
+      () async {
+        final reg = await api.register(
+          email: 'alice@example.com',
+          password: 'secret123',
+        );
+        final alice = reg.valueOrNull!;
+        final state = await store.readState();
+        final accounts = state['accounts'] as Map<String, dynamic>;
+
+        final demoRecord = accounts['NB-100001'] as Map<String, dynamic>;
+        expect(demoRecord['accountNumber'], 'NB-100001');
+        expect(demoRecord['status'], 'active');
+
+        final aliceRecord = accounts['NB-200001'] as Map<String, dynamic>;
+        expect(aliceRecord['accountNumber'], 'NB-200001');
+        expect(aliceRecord['status'], 'active');
+
+        // Insert a legacy record omitting accountNumber and status keys.
+        await store.update<void>((s) {
+          (s['accounts']
+              as Map<String, dynamic>)['NB-200077'] = <String, dynamic>{
+            'id': 'NB-200077',
+            'ownerUserId': alice.id,
+            'balanceMinorUnits': 4200,
+            'currencyCode': 'USD',
+            'fractionalDigits': 2,
+          };
+          (s['transactionsByAccount'] as Map<String, dynamic>)['NB-200077'] =
+              <dynamic>[];
+          return (nextState: s, result: null);
+        });
+
+        final decodedLegacy = (await repository.getAccountById(
+          accountId: 'NB-200077',
+        )).valueOrNull!;
+        expect(decodedLegacy.id, 'NB-200077');
+        expect(decodedLegacy.accountNumber, 'NB-200077');
+        expect(decodedLegacy.status, BankAccountStatus.active);
+        expect(decodedLegacy.balance, usd(4200));
+      },
+    );
+
+    test(
+      'concurrent provisionPrimaryAccount calls resolve to the same single persisted primary account',
+      () async {
+        await api.register(email: 'alice@example.com', password: 'secret123');
+        await store.update<void>((state) {
+          (state['accounts'] as Map<String, dynamic>).remove('NB-200001');
+          (state['transactionsByAccount'] as Map<String, dynamic>).remove(
+            'NB-200001',
+          );
+          return (nextState: state, result: null);
+        });
+
+        final results = await Future.wait<Result<BankAccount>>([
+          repository.provisionPrimaryAccount(),
+          repository.provisionPrimaryAccount(),
+        ]);
+
+        expect(results[0], isA<Success<BankAccount>>());
+        expect(results[1], isA<Success<BankAccount>>());
+        expect(results[0].valueOrNull, equals(results[1].valueOrNull));
+        expect((await repository.getAccounts()).valueOrNull, hasLength(1));
       },
     );
   });

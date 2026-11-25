@@ -1,6 +1,7 @@
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
 import 'package:bank_systm/core/domain/entities/registration_result.dart';
+import 'package:bank_systm/core/domain/entities/transaction_pagination.dart';
 import 'package:bank_systm/core/domain/entities/transfer_receipt.dart';
 import 'package:bank_systm/core/domain/entities/user.dart';
 import 'package:bank_systm/core/domain/money.dart';
@@ -59,8 +60,33 @@ class _FakeAccountRepository implements AccountRepository {
   BankAccount _account = BankAccount(
     id: 'NB-100001',
     ownerUserId: 'usr-1',
+    accountNumber: 'NB-100001',
     balance: Money.fromMinorUnits(500000, currencyCode: 'USD'),
   );
+
+  @override
+  Future<Result<List<BankAccount>>> getAccounts() async {
+    return Success<List<BankAccount>>(<BankAccount>[_account]);
+  }
+
+  @override
+  Future<Result<BankAccount>> getAccountById({
+    required String accountId,
+  }) async {
+    if (accountId == _account.id) {
+      return Success<BankAccount>(_account);
+    }
+    return Failure<BankAccount>(
+      NotFoundFailure(resource: 'account', identifier: accountId),
+    );
+  }
+
+  @override
+  Future<Result<BankAccount>> provisionPrimaryAccount({
+    String currencyCode = 'USD',
+  }) async {
+    return Success<BankAccount>(_account);
+  }
 
   @override
   Future<Result<BankAccount?>> getCurrentAccount() async {
@@ -77,11 +103,7 @@ class _FakeAccountRepository implements AccountRepository {
         ValidationFailure(field: 'amount', code: 'non_positive'),
       );
     }
-    _account = BankAccount(
-      id: _account.id,
-      ownerUserId: _account.ownerUserId,
-      balance: _account.balance.add(amount),
-    );
+    _account = _account.copyWith(balance: _account.balance.add(amount));
     return Success<BankAccount>(_account);
   }
 
@@ -98,11 +120,7 @@ class _FakeAccountRepository implements AccountRepository {
         ),
       );
     }
-    _account = BankAccount(
-      id: _account.id,
-      ownerUserId: _account.ownerUserId,
-      balance: _account.balance.subtract(amount),
-    );
+    _account = _account.copyWith(balance: _account.balance.subtract(amount));
     return Success<BankAccount>(_account);
   }
 
@@ -117,11 +135,7 @@ class _FakeAccountRepository implements AccountRepository {
         ConflictFailure(resource: 'transfer', code: 'self_transfer'),
       );
     }
-    _account = BankAccount(
-      id: _account.id,
-      ownerUserId: _account.ownerUserId,
-      balance: _account.balance.subtract(amount),
-    );
+    _account = _account.copyWith(balance: _account.balance.subtract(amount));
     return Success<TransferReceipt>(
       TransferReceipt(
         transferId: 'tr-1',
@@ -149,6 +163,21 @@ class _FakeTransactionRepository implements TransactionRepository {
         .where((tx) => tx.accountId == accountId)
         .toList(growable: false);
     return Success<List<BankTransaction>>(List.unmodifiable(matching));
+  }
+
+  @override
+  Future<Result<TransactionPage>> getTransactionsPage({
+    required String accountId,
+    int limit = TransactionRepository.defaultPageLimit,
+    TransactionCursor? cursor,
+  }) async {
+    final matching = _entries
+        .where((tx) => tx.accountId == accountId)
+        .take(limit)
+        .toList(growable: false);
+    return Success<TransactionPage>(
+      TransactionPage(items: matching, hasMore: false),
+    );
   }
 }
 

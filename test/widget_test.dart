@@ -6,6 +6,7 @@ import 'package:bank_systm/app/providers/banking_providers.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
 import 'package:bank_systm/core/domain/entities/registration_result.dart';
+import 'package:bank_systm/core/domain/entities/transaction_pagination.dart';
 import 'package:bank_systm/core/domain/entities/transfer_receipt.dart';
 import 'package:bank_systm/core/domain/entities/user.dart';
 import 'package:bank_systm/core/domain/money.dart';
@@ -143,6 +144,18 @@ class _CountingAccountRepository implements AccountRepository {
   _CountingAccountRepository(this._delegate);
 
   @override
+  Future<Result<List<BankAccount>>> getAccounts() => _delegate.getAccounts();
+
+  @override
+  Future<Result<BankAccount>> getAccountById({required String accountId}) =>
+      _delegate.getAccountById(accountId: accountId);
+
+  @override
+  Future<Result<BankAccount>> provisionPrimaryAccount({
+    String currencyCode = 'USD',
+  }) => _delegate.provisionPrimaryAccount(currencyCode: currencyCode);
+
+  @override
   Future<Result<BankAccount?>> getCurrentAccount() {
     getCurrentAccountCalls += 1;
     final pending = pendingGetCurrentAccount;
@@ -215,6 +228,19 @@ class _CountingTransactionRepository implements TransactionRepository {
   }) {
     getTransactionsCalls += 1;
     return _delegate.getTransactions(accountId: accountId);
+  }
+
+  @override
+  Future<Result<TransactionPage>> getTransactionsPage({
+    required String accountId,
+    int limit = TransactionRepository.defaultPageLimit,
+    TransactionCursor? cursor,
+  }) {
+    return _delegate.getTransactionsPage(
+      accountId: accountId,
+      limit: limit,
+      cursor: cursor,
+    );
   }
 }
 
@@ -2517,6 +2543,18 @@ class _ControlledSubmissionAccountRepository implements AccountRepository {
     this._delegate, {
     required this.depositCompleter,
   });
+
+  @override
+  Future<Result<List<BankAccount>>> getAccounts() => _delegate.getAccounts();
+
+  @override
+  Future<Result<BankAccount>> getAccountById({required String accountId}) =>
+      _delegate.getAccountById(accountId: accountId);
+
+  @override
+  Future<Result<BankAccount>> provisionPrimaryAccount({
+    String currencyCode = 'USD',
+  }) => _delegate.provisionPrimaryAccount(currencyCode: currencyCode);
 
   @override
   Future<Result<BankAccount?>> getCurrentAccount() =>

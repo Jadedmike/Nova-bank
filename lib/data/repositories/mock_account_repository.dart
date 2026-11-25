@@ -7,16 +7,34 @@ import '../mock_backend/mock_banking_api.dart';
 
 /// Concrete [AccountRepository] backed by [MockBankingApi].
 ///
-/// Delegates account lookup, deposits, withdrawals, and double-entry transfers
-/// directly to [MockBankingApi] without duplicating validation, currency checks,
-/// session authentication, ownership verification, balance arithmetic, or
-/// storage access. Application startup remains responsible for awaiting
-/// [MockBankingApi.initialize] before invoking repository operations.
+/// Delegates account lookup, provisioning, deposits, withdrawals, and
+/// double-entry transfers directly to [MockBankingApi] without duplicating
+/// validation, currency checks, session authentication, ownership verification,
+/// balance arithmetic, or storage access. Application startup remains
+/// responsible for awaiting [MockBankingApi.initialize] before invoking
+/// repository operations.
 class MockAccountRepository implements AccountRepository {
   final MockBankingApi _api;
 
   /// Creates a [MockAccountRepository] delegating all operations to [api].
   const MockAccountRepository({required MockBankingApi api}) : _api = api;
+
+  @override
+  Future<Result<List<BankAccount>>> getAccounts() {
+    return _api.getAccounts();
+  }
+
+  @override
+  Future<Result<BankAccount>> getAccountById({required String accountId}) {
+    return _api.getAccountById(accountId: accountId);
+  }
+
+  @override
+  Future<Result<BankAccount>> provisionPrimaryAccount({
+    String currencyCode = 'USD',
+  }) {
+    return _api.provisionPrimaryAccount(currencyCode: currencyCode);
+  }
 
   @override
   Future<Result<BankAccount?>> getCurrentAccount() {

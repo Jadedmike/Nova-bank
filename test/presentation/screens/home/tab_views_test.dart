@@ -190,10 +190,12 @@ void main() {
         );
         expect(find.byType(BackdropFilter), findsNothing);
         final emptyIconContainer = tester.widget<Container>(
-          find.ancestor(
-            of: find.byIcon(Icons.receipt_long_outlined),
-            matching: find.byType(Container),
-          ).first,
+          find
+              .ancestor(
+                of: find.byIcon(Icons.receipt_long_outlined),
+                matching: find.byType(Container),
+              )
+              .first,
         );
         final decoration = emptyIconContainer.decoration! as BoxDecoration;
         expect(decoration.gradient, isNotNull);
@@ -257,6 +259,7 @@ void main() {
         final account = BankAccount(
           id: 'NB-200001',
           ownerUserId: 'usr-1',
+          accountNumber: 'NB-200001',
           balance: Money.fromMinorUnits(500000, currencyCode: 'USD'),
         );
 
@@ -292,6 +295,7 @@ void main() {
         final account = BankAccount(
           id: 'NB-200001',
           ownerUserId: 'usr-1',
+          accountNumber: 'NB-200001',
           balance: Money.fromMinorUnits(500000, currencyCode: 'USD'),
         );
 

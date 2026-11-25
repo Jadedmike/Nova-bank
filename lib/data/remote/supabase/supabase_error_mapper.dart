@@ -85,6 +85,90 @@ final class SupabaseErrorMapper {
     );
   }
 
+  /// Converts an exception thrown during Supabase PostgREST / PostgreSQL RPC
+  /// operations into a structured [BankingFailure] without exposing raw SQL
+  /// payloads, tokens, or credentials.
+  static BankingFailure mapDatabaseError(
+    Object error,
+    StackTrace stackTrace, {
+    String operation = 'database',
+  }) {
+    if (error is TimeoutException) {
+      return TimeoutFailure(
+        operation: operation,
+        cause: _redactSensitiveText(error.message ?? 'Request timed out'),
+      );
+    }
+
+    if (_isNetworkTransportException(error)) {
+      return NetworkFailure(cause: _redactSensitiveText(error.toString()));
+    }
+
+    if (error is AuthSessionMissingException ||
+        error is AuthInvalidJwtException) {
+      return const UnauthenticatedFailure(code: 'session_expired');
+    }
+
+    if (error is PostgrestException) {
+      return _mapPostgrestException(error, stackTrace, operation: operation);
+    }
+
+    return UnexpectedFailure(
+      cause: _redactSensitiveText(error.toString()),
+      stackTrace: stackTrace,
+    );
+  }
+
+  static BankingFailure _mapPostgrestException(
+    PostgrestException error,
+    StackTrace stackTrace, {
+    required String operation,
+  }) {
+    final code = error.code?.trim().toUpperCase();
+
+    switch (code) {
+      // PostgreSQL SQLSTATE 42501: insufficient_privilege / RLS write denial.
+      case '42501':
+        return UnauthorizedFailure(resource: operation, action: 'database');
+
+      // PostgreSQL SQLSTATE 23505: unique_violation.
+      case '23505':
+        return ConflictFailure(resource: operation, code: 'unique_violation');
+
+      // PostgreSQL SQLSTATE 22P02: invalid_text_representation (e.g. bad UUID).
+      case '22P02':
+        return ValidationFailure(field: operation, code: 'invalid_input');
+
+      // PostgreSQL SQLSTATE 23514: check_violation.
+      case '23514':
+        return ValidationFailure(
+          field: operation,
+          code: 'constraint_violation',
+        );
+
+      // PostgREST JWT / authentication failures (distinct from 403/404).
+      case 'PGRST301':
+      case 'PGRST302':
+      case 'PGRST303':
+      case '401':
+        return const UnauthenticatedFailure(code: 'session_expired');
+    }
+
+    final diagnosticParts = <String>[
+      if (code != null && code.isNotEmpty) 'code=$code',
+      if (error.message.trim().isNotEmpty) error.message.trim(),
+      if (error.details != null && error.details.toString().trim().isNotEmpty)
+        error.details.toString().trim(),
+      if (error.hint != null && error.hint!.trim().isNotEmpty)
+        error.hint!.trim(),
+    ];
+
+    return UnexpectedFailure(
+      cause: _redactSensitiveText(diagnosticParts.join(' | ')),
+      stackTrace: stackTrace,
+    );
+  }
+
   static BankingFailure _mapAuthException(
     AuthException error,
     StackTrace stackTrace,

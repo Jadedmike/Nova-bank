@@ -844,10 +844,12 @@ class MockBankStore {
   Map<String, dynamic> _buildDemoRecipientAccount() {
     return <String, dynamic>{
       'id': config.demoRecipientAccountId,
+      'accountNumber': config.demoRecipientAccountId,
       'ownerUserId': MockBankConfig.demoRecipientOwnerId,
       'balanceMinorUnits': config.demoRecipientInitialBalance.minorUnits,
       'currencyCode': config.demoRecipientInitialBalance.currencyCode,
       'fractionalDigits': config.demoRecipientInitialBalance.fractionalDigits,
+      'status': 'active',
     };
   }
 

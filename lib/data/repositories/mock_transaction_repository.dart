@@ -1,4 +1,5 @@
 import '../../core/domain/entities/bank_transaction.dart';
+import '../../core/domain/entities/transaction_pagination.dart';
 import '../../core/domain/repositories/transaction_repository.dart';
 import '../../core/errors/result.dart';
 import '../mock_backend/mock_banking_api.dart';
@@ -21,5 +22,18 @@ class MockTransactionRepository implements TransactionRepository {
     required String accountId,
   }) {
     return _api.getTransactions(accountId: accountId);
+  }
+
+  @override
+  Future<Result<TransactionPage>> getTransactionsPage({
+    required String accountId,
+    int limit = TransactionRepository.defaultPageLimit,
+    TransactionCursor? cursor,
+  }) {
+    return _api.getTransactionsPage(
+      accountId: accountId,
+      limit: limit,
+      cursor: cursor,
+    );
   }
 }

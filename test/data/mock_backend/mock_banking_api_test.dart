@@ -545,8 +545,8 @@ void main() {
         expect(
           aliceHistory.map((tx) => tx.type).toList(),
           equals([
-            BankTransactionType.transferCredit,
             BankTransactionType.transferDebit,
+            BankTransactionType.transferCredit,
             BankTransactionType.withdrawal,
             BankTransactionType.deposit,
           ]),

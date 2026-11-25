@@ -43,6 +43,7 @@ void main() {
       final account = BankAccount(
         id: 'NB-200001',
         ownerUserId: 'usr-1',
+        accountNumber: 'NB-200001',
         balance: Money.fromMinorUnits(500000, currencyCode: 'USD'),
       );
 
@@ -94,6 +95,7 @@ void main() {
       final account = BankAccount(
         id: 'NB-200001',
         ownerUserId: 'usr-1',
+        accountNumber: 'NB-200001',
         balance: Money.fromMinorUnits(123456789, currencyCode: 'USD'),
       );
 
@@ -114,6 +116,7 @@ void main() {
         final account = BankAccount(
           id: 'NB-200001',
           ownerUserId: 'usr-1',
+          accountNumber: 'NB-200001',
           balance: Money.fromMinorUnits(500000, currencyCode: 'USD'),
         );
 

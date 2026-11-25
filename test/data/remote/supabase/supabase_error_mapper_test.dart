@@ -290,4 +290,154 @@ void main() {
       },
     );
   });
+
+  group('SupabaseErrorMapper.mapDatabaseError', () {
+    test('maps SQLSTATE 42501, 23505, 22P02, and 23514 accurately', () {
+      expect(
+        SupabaseErrorMapper.mapDatabaseError(
+          const PostgrestException(
+            message: 'permission denied for table bank_accounts',
+            code: '42501',
+          ),
+          trace,
+          operation: 'bank_accounts',
+        ),
+        const UnauthorizedFailure(
+          resource: 'bank_accounts',
+          action: 'database',
+        ),
+      );
+
+      expect(
+        SupabaseErrorMapper.mapDatabaseError(
+          const PostgrestException(
+            message: 'duplicate key value violates unique constraint',
+            code: '23505',
+          ),
+          trace,
+          operation: 'provision_account',
+        ),
+        const ConflictFailure(
+          resource: 'provision_account',
+          code: 'unique_violation',
+        ),
+      );
+
+      expect(
+        SupabaseErrorMapper.mapDatabaseError(
+          const PostgrestException(
+            message: 'invalid input syntax for type uuid',
+            code: '22P02',
+          ),
+          trace,
+          operation: 'accountId',
+        ),
+        const ValidationFailure(field: 'accountId', code: 'invalid_input'),
+      );
+
+      expect(
+        SupabaseErrorMapper.mapDatabaseError(
+          const PostgrestException(
+            message: 'new row violates check constraint',
+            code: '23514',
+          ),
+          trace,
+          operation: 'profile',
+        ),
+        const ValidationFailure(field: 'profile', code: 'constraint_violation'),
+      );
+    });
+
+    test(
+      'maps expired/invalid JWT and auth session errors to session_expired',
+      () {
+        for (final code in ['PGRST301', 'PGRST302', 'PGRST303', '401']) {
+          expect(
+            SupabaseErrorMapper.mapDatabaseError(
+              PostgrestException(message: 'JWT expired', code: code),
+              trace,
+            ),
+            const UnauthenticatedFailure(code: 'session_expired'),
+          );
+        }
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            AuthSessionMissingException(),
+            trace,
+          ),
+          const UnauthenticatedFailure(code: 'session_expired'),
+        );
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            AuthInvalidJwtException('bad jwt'),
+            trace,
+          ),
+          const UnauthenticatedFailure(code: 'session_expired'),
+        );
+      },
+    );
+
+    test('does not misclassify PGRST116 or 404 as UnauthorizedFailure', () {
+      final emptySingle = SupabaseErrorMapper.mapDatabaseError(
+        const PostgrestException(
+          message: 'JSON object requested, multiple (or no) rows returned',
+          code: 'PGRST116',
+        ),
+        trace,
+      );
+      expect(emptySingle, isNot(isA<UnauthorizedFailure>()));
+      expect(emptySingle, isA<UnexpectedFailure>());
+
+      final notFoundHttp = SupabaseErrorMapper.mapDatabaseError(
+        const PostgrestException(message: 'Not found', code: '404'),
+        trace,
+      );
+      expect(notFoundHttp, isNot(isA<UnauthorizedFailure>()));
+      expect(notFoundHttp, isA<UnexpectedFailure>());
+    });
+
+    test('maps network and timeout exceptions', () {
+      expect(
+        SupabaseErrorMapper.mapDatabaseError(
+          const SocketException('No route to host'),
+          trace,
+        ),
+        isA<NetworkFailure>(),
+      );
+
+      expect(
+        SupabaseErrorMapper.mapDatabaseError(
+          TimeoutException('Query timed out'),
+          trace,
+          operation: 'get_accounts',
+        ),
+        isA<TimeoutFailure>().having(
+          (f) => f.operation,
+          'operation',
+          'get_accounts',
+        ),
+      );
+    });
+
+    test('maps unknown database errors safely and redacts sensitive data', () {
+      final failure = SupabaseErrorMapper.mapDatabaseError(
+        const PostgrestException(
+          message:
+              'Query failed with Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig',
+          code: 'XX000',
+          details: 'apikey=sb_secret_db_leak_1 password=dbpass',
+          hint: 'refresh_token=tok_db_leak_2',
+        ),
+        trace,
+      );
+
+      expect(failure, isA<UnexpectedFailure>());
+      final causeText = (failure as UnexpectedFailure).cause.toString();
+      expect(causeText, isNot(contains('eyJhbGciOiJIUzI1NiJ9')));
+      expect(causeText, isNot(contains('sb_secret_db_leak_1')));
+      expect(causeText, isNot(contains('dbpass')));
+      expect(causeText, isNot(contains('tok_db_leak_2')));
+    });
+  });
 }
