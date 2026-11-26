@@ -14,7 +14,7 @@
 
 BEGIN;
 
-SELECT plan(42);
+SELECT plan(45);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures: Deterministic Test Users, Accounts, Transfers, and Transactions
@@ -416,12 +416,16 @@ SELECT throws_ok(
 );
 
 -- ===========================================================================
--- 4. Transfers RLS (Sender, Recipient, Unrelated) & Write Denial
+-- 4. Transfers Direct Access Denial (Option A Privacy) & Write Denial
 -- ===========================================================================
-SELECT is(
-  (SELECT count(*)::int FROM public.transfers),
-  2,
-  'User A sees both transfers where A is sender or recipient'
+SELECT throws_ok(
+  $$
+    SELECT id, sender_account_id, recipient_account_id
+    FROM public.transfers
+  $$,
+  '42501',
+  NULL,
+  'Sender User A cannot directly SELECT public.transfers (hides recipient internal UUID)'
 );
 
 SELECT throws_ok(
@@ -477,16 +481,26 @@ SELECT set_config(
   true
 );
 
-SELECT is(
-  (SELECT count(*)::int FROM public.transfers),
-  2,
-  'User B sees both transfers where B is recipient or sender'
+SELECT throws_ok(
+  $$
+    SELECT id, sender_account_id, recipient_account_id
+    FROM public.transfers
+  $$,
+  '42501',
+  NULL,
+  'Recipient User B cannot directly SELECT public.transfers (hides sender internal UUID)'
 );
 
 SELECT is(
   (SELECT count(*)::int FROM public.transactions),
   1,
   'User B sees only own transaction'
+);
+
+SELECT is(
+  (SELECT transfer_id FROM public.transactions),
+  'dddddddd-dddd-4ddd-8ddd-dddddddddddd'::uuid,
+  'User B transfer history via public.transactions retains shared transfer_id'
 );
 
 -- Switch to User C (unrelated to Transfer 1 and Transfer 2)
@@ -499,10 +513,13 @@ SELECT set_config(
   true
 );
 
-SELECT is(
-  (SELECT count(*)::int FROM public.transfers),
-  0,
-  'Unrelated User C sees 0 transfers'
+SELECT throws_ok(
+  $$
+    SELECT count(*)::int FROM public.transfers
+  $$,
+  '42501',
+  NULL,
+  'Unrelated User C cannot directly SELECT public.transfers'
 );
 
 SELECT is(
@@ -513,6 +530,16 @@ SELECT is(
 
 RESET ROLE;
 SELECT set_config('request.jwt.claims', '', true);
+
+SELECT ok(
+  NOT has_table_privilege('anon', 'public.transfers', 'SELECT'),
+  'Unauthenticated anon role cannot SELECT public.transfers'
+);
+
+SELECT ok(
+  NOT has_table_privilege('public', 'public.transfers', 'SELECT'),
+  'PUBLIC role cannot SELECT public.transfers'
+);
 
 SELECT is(
   (

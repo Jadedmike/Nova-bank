@@ -970,6 +970,11 @@ void main() {
           of: find.byType(AlertDialog),
           matching: find.byType(TextField),
         );
+        final recipientField = tester.widget<TextField>(transferFields.at(0));
+        expect(
+          recipientField.decoration?.hintText,
+          'Recipient Account Number (NB-...)',
+        );
         await tester.enterText(transferFields.at(0), 'NB-900003');
         await tester.enterText(transferFields.at(1), '50.00');
         await tester.tap(find.text('Send'));

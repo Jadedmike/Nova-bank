@@ -86,8 +86,9 @@ void main() {
     });
 
     test(
-      'enforces HTTPS for non-local release URLs while allowing local dev HTTP',
+      'F-M1 / PHASE-03.7.1.2: release mode enforces HTTPS and rejects all local/non-routable host representations while debug mode preserves local dev URLs',
       () {
+        // Release mode rejects non-HTTPS remote URLs.
         expect(
           () => SupabaseConfig(
             url: 'http://demo-project.supabase.co',
@@ -97,6 +98,88 @@ void main() {
           throwsArgumentError,
         );
 
+        // Release mode rejects all local, loopback, unspecified, IPv4-mapped
+        // IPv6 loopback, trailing-dot localhost, and Android emulator hosts
+        // over both HTTP and HTTPS without echoing sensitive URL contents.
+        const localOrNonRoutableUrls = <String>[
+          'http://localhost',
+          'http://localhost:54321',
+          'https://localhost:54321',
+          'https://LOCALHOST:54321',
+          'https://localhost.',
+          'https://localhost.:54321',
+          'http://LOCALHOST.:54321',
+          'http://127.0.0.1:54321',
+          'https://127.0.0.1:54321',
+          'http://127.0.0.2',
+          'https://127.0.0.2:54321',
+          'https://127.255.255.254',
+          'http://0.0.0.0:54321',
+          'https://0.0.0.0',
+          'http://[::1]:54321',
+          'https://[::1]',
+          'https://[0:0:0:0:0:0:0:1]:54321',
+          'http://[::]:54321',
+          'https://[::]',
+          'https://[0:0:0:0:0:0:0:0]',
+          'http://[::ffff:127.0.0.1]:54321',
+          'https://[::ffff:127.0.0.1]',
+          'https://[::ffff:127.0.0.2]:54321',
+          'https://[::ffff:7f00:1]:54321',
+          'https://[0:0:0:0:0:ffff:127.0.0.1]:54321',
+          'https://[::ffff:0.0.0.0]:54321',
+          'https://[::ffff:10.0.2.2]:54321',
+          'http://10.0.2.2:54321',
+          'https://10.0.2.2',
+        ];
+
+        for (final localUrl in localOrNonRoutableUrls) {
+          expect(
+            () => SupabaseConfig(
+              url: localUrl,
+              anonKey: 'sb_publishable_demo_key_123',
+              requireHttps: true,
+            ),
+            throwsA(
+              isA<ArgumentError>().having(
+                (e) => e.toString(),
+                'toString',
+                isNot(contains(localUrl)),
+              ),
+            ),
+            reason: 'Release mode must reject local URL "$localUrl"',
+          );
+
+          // Debug/development mode allows these local endpoints.
+          expect(
+            SupabaseConfig(
+              url: localUrl,
+              anonKey: 'sb_publishable_demo_key_123',
+              requireHttps: false,
+            ).url,
+            localUrl,
+            reason: 'Debug mode must allow local URL "$localUrl"',
+          );
+        }
+
+        // Release mode accepts valid HTTPS remote Supabase URLs (and does not
+        // indiscriminately block non-loopback private HTTPS hosts).
+        for (final allowedReleaseUrl in <String>[
+          'https://demo-project.supabase.co',
+          'https://10.0.0.5:8443',
+          'https://192.168.1.50',
+        ]) {
+          expect(
+            SupabaseConfig(
+              url: allowedReleaseUrl,
+              anonKey: 'sb_publishable_demo_key_123',
+              requireHttps: true,
+            ).url,
+            allowedReleaseUrl,
+          );
+        }
+
+        // Debug mode preserves existing remote HTTP contract.
         expect(
           SupabaseConfig(
             url: 'http://demo-project.supabase.co',
@@ -105,21 +188,6 @@ void main() {
           ).url,
           'http://demo-project.supabase.co',
         );
-
-        for (final localUrl in <String>[
-          'http://localhost:54321',
-          'http://127.0.0.1:54321',
-          'http://10.0.2.2:54321',
-        ]) {
-          expect(
-            SupabaseConfig(
-              url: localUrl,
-              anonKey: 'sb_publishable_demo_key_123',
-              requireHttps: true,
-            ).url,
-            localUrl,
-          );
-        }
       },
     );
 

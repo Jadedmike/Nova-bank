@@ -921,7 +921,7 @@ class _TransferDialogState extends State<_TransferDialog> {
               enabled: !_isSubmitting,
               style: AppTextStyles.body,
               decoration: const InputDecoration(
-                hintText: 'Account ID',
+                hintText: 'Recipient Account Number (NB-...)',
                 fillColor: AppColors.background,
               ),
             ),
