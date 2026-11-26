@@ -1,3 +1,4 @@
+import 'package:bank_systm/core/domain/entities/admin_deposit_receipt.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
 import 'package:bank_systm/core/domain/entities/registration_result.dart';
@@ -63,6 +64,28 @@ class _FakeAccountRepository implements AccountRepository {
     accountNumber: 'NB-100001',
     balance: Money.fromMinorUnits(500000, currencyCode: 'USD'),
   );
+
+  @override
+  Future<Result<bool>> isCurrentUserAdmin() async => const Success<bool>(false);
+
+  @override
+  Future<Result<AdminDepositReceipt>> adminDeposit({
+    required String targetAccountNumber,
+    required Money amount,
+    required String idempotencyKey,
+    String? description,
+  }) async {
+    return Success<AdminDepositReceipt>(
+      AdminDepositReceipt(
+        transactionId: 'tx-admin-1',
+        accountNumber: targetAccountNumber,
+        amount: amount,
+        balance: _account.balance.add(amount),
+        performedByUserId: 'admin-1',
+        createdAt: DateTime.utc(2026, 11, 19, 15, 0),
+      ),
+    );
+  }
 
   @override
   Future<Result<List<BankAccount>>> getAccounts() async {
@@ -141,6 +164,7 @@ class _FakeAccountRepository implements AccountRepository {
         transferId: 'tr-1',
         senderAccountId: _account.id,
         recipientAccountId: recipientAccountId,
+        recipientAccountNumber: recipientAccountId,
         senderTransactionId: 'tx-1',
         recipientTransactionId: 'tx-2',
         amount: amount,

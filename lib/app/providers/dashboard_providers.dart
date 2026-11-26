@@ -8,6 +8,7 @@ import '../../core/domain/entities/transaction_pagination.dart';
 import '../../core/domain/repositories/transaction_repository.dart';
 import '../../core/errors/banking_failure.dart';
 import '../../core/errors/result.dart';
+import '../backend_mode.dart';
 import 'banking_providers.dart';
 
 /// Tracks authentication/session lifecycle transitions.
@@ -500,3 +501,99 @@ final transactionHistoryProvider =
       TransactionHistoryNotifier,
       TransactionHistoryState
     >(TransactionHistoryNotifier.new);
+
+/// Immutable state for server-derived Admin capability discovery.
+///
+/// UI visibility derived from this state is strictly a presentation hint;
+/// PostgreSQL RPC authorization remains the authoritative security boundary.
+final class AdminCapabilityState {
+  final bool isAdmin;
+  final bool isLoading;
+  final BankingFailure? failure;
+
+  const AdminCapabilityState({
+    required this.isAdmin,
+    required this.isLoading,
+    required this.failure,
+  });
+
+  const AdminCapabilityState.nonAdmin()
+    : isAdmin = false,
+      isLoading = false,
+      failure = null;
+
+  const AdminCapabilityState.loading()
+    : isAdmin = false,
+      isLoading = true,
+      failure = null;
+
+  const AdminCapabilityState.resolved(this.isAdmin)
+    : isLoading = false,
+      failure = null;
+
+  const AdminCapabilityState.error(BankingFailure this.failure)
+    : isAdmin = false,
+      isLoading = false;
+}
+
+/// Resolves trusted server-derived Admin capability via
+/// [AccountRepository.isCurrentUserAdmin] in Remote Mode and fails closed
+/// (`isAdmin = false`) on Mock Mode, unauthenticated state, or RPC errors.
+class AdminCapabilityNotifier extends Notifier<AdminCapabilityState> {
+  int _requestId = 0;
+
+  @override
+  AdminCapabilityState build() {
+    ref.watch(authSessionEpochProvider);
+    final mode = ref.watch(backendModeProvider);
+    ref.watch(accountRepositoryProvider);
+
+    _requestId += 1;
+
+    if (mode != BackendMode.remote) {
+      return const AdminCapabilityState.nonAdmin();
+    }
+
+    final buildRequestId = _requestId;
+    Future<void>.microtask(() {
+      if (ref.mounted && buildRequestId == _requestId) {
+        unawaited(_loadCapability(buildRequestId));
+      }
+    });
+
+    return const AdminCapabilityState.loading();
+  }
+
+  /// Explicitly clears Admin capability state and invalidates any in-flight
+  /// capability check without triggering a refetch.
+  void clear() {
+    _requestId += 1;
+    if (!ref.mounted) {
+      return;
+    }
+    state = const AdminCapabilityState.nonAdmin();
+  }
+
+  Future<void> _loadCapability(int requestId) async {
+    final result = await ref
+        .read(accountRepositoryProvider)
+        .isCurrentUserAdmin();
+
+    if (!ref.mounted || requestId != _requestId) {
+      return;
+    }
+
+    switch (result) {
+      case Success<bool>(:final value):
+        state = AdminCapabilityState.resolved(value);
+      case Failure<bool>(:final failure):
+        state = AdminCapabilityState.error(failure);
+    }
+  }
+}
+
+/// Auto-disposing Riverpod provider exposing server-derived Admin capability.
+final adminCapabilityProvider =
+    NotifierProvider.autoDispose<AdminCapabilityNotifier, AdminCapabilityState>(
+      AdminCapabilityNotifier.new,
+    );

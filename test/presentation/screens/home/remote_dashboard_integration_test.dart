@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bank_systm/app/backend_mode.dart';
 import 'package:bank_systm/app/providers/banking_providers.dart';
 import 'package:bank_systm/app/providers/dashboard_providers.dart';
+import 'package:bank_systm/core/domain/entities/admin_deposit_receipt.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
 import 'package:bank_systm/core/domain/entities/registration_result.dart';
@@ -59,9 +60,48 @@ class _RemoteStubAccountRepository implements AccountRepository {
   int getCurrentAccountCalls = 0;
   int provisionCalls = 0;
   int mutationCalls = 0;
+  int adminDepositCalls = 0;
+  final List<String> capturedIdempotencyKeys = <String>[];
+  String? lastAdminTargetAccount;
 
+  bool isAdmin = false;
   Future<Result<BankAccount?>> Function()? onGetCurrentAccount;
   Future<Result<BankAccount>> Function(String currencyCode)? onProvision;
+  Future<Result<AdminDepositReceipt>> Function(
+    String targetAccountNumber,
+    Money amount,
+    String idempotencyKey,
+  )?
+  onAdminDeposit;
+  Future<Result<BankAccount>> Function(Money amount, String idempotencyKey)?
+  onWithdraw;
+  Future<Result<TransferReceipt>> Function(
+    String recipientAccountNumber,
+    Money amount,
+    String idempotencyKey,
+  )?
+  onTransfer;
+
+  @override
+  Future<Result<bool>> isCurrentUserAdmin() async => Success<bool>(isAdmin);
+
+  @override
+  Future<Result<AdminDepositReceipt>> adminDeposit({
+    required String targetAccountNumber,
+    required Money amount,
+    required String idempotencyKey,
+    String? description,
+  }) async {
+    adminDepositCalls += 1;
+    lastAdminTargetAccount = targetAccountNumber;
+    capturedIdempotencyKeys.add(idempotencyKey);
+    if (onAdminDeposit != null) {
+      return onAdminDeposit!(targetAccountNumber, amount, idempotencyKey);
+    }
+    return const Failure<AdminDepositReceipt>(
+      UnauthorizedFailure(resource: 'admin_deposit', action: 'admin_required'),
+    );
+  }
 
   @override
   Future<Result<BankAccount?>> getCurrentAccount() async {
@@ -96,7 +136,9 @@ class _RemoteStubAccountRepository implements AccountRepository {
     required String idempotencyKey,
   }) async {
     mutationCalls += 1;
-    return const Failure<BankAccount>(UnexpectedFailure());
+    return const Failure<BankAccount>(
+      UnauthorizedFailure(resource: 'deposit', action: 'admin_required'),
+    );
   }
 
   @override
@@ -105,6 +147,10 @@ class _RemoteStubAccountRepository implements AccountRepository {
     required String idempotencyKey,
   }) async {
     mutationCalls += 1;
+    capturedIdempotencyKeys.add(idempotencyKey);
+    if (onWithdraw != null) {
+      return onWithdraw!(amount, idempotencyKey);
+    }
     return const Failure<BankAccount>(UnexpectedFailure());
   }
 
@@ -115,6 +161,10 @@ class _RemoteStubAccountRepository implements AccountRepository {
     required String idempotencyKey,
   }) async {
     mutationCalls += 1;
+    capturedIdempotencyKeys.add(idempotencyKey);
+    if (onTransfer != null) {
+      return onTransfer!(recipientAccountId, amount, idempotencyKey);
+    }
     return const Failure<TransferReceipt>(UnexpectedFailure());
   }
 }
@@ -236,7 +286,7 @@ void main() {
         expect(find.text('Frozen'), findsOneWidget);
         expect(
           find.text(
-            'Deposits, withdrawals, and transfers are currently unavailable in Remote Mode.',
+            'Deposits in Remote Mode are restricted to administrators.',
           ),
           findsOneWidget,
         );
@@ -779,6 +829,152 @@ void main() {
         ).dispatch(scrollViewContext);
         await tester.pump();
         expect(loadMoreCalls, 1);
+      },
+    );
+
+    testWidgets(
+      'Remote Admin can execute Admin Deposit by public account number and reuses idempotencyKey on retry',
+      (tester) async {
+        final adminAccount = _remoteAccount(
+          accountNumber: 'NB-900001',
+          minorUnits: 10000,
+        );
+        var attempts = 0;
+        final accountRepo = _RemoteStubAccountRepository();
+        accountRepo.isAdmin = true;
+        accountRepo.onGetCurrentAccount = () async =>
+            Success<BankAccount?>(adminAccount);
+        accountRepo.onAdminDeposit = (targetAccount, amount, key) async {
+          attempts += 1;
+          if (attempts == 1) {
+            return const Failure<AdminDepositReceipt>(NetworkFailure());
+          }
+          return Success<AdminDepositReceipt>(
+            AdminDepositReceipt(
+              transactionId: 'tx-dep-1',
+              accountNumber: targetAccount,
+              amount: amount,
+              balance: Money.fromMinorUnits(62500, currencyCode: 'USD'),
+              performedByUserId: adminAccount.ownerUserId,
+              createdAt: DateTime.utc(2026, 11, 26, 12, 0),
+            ),
+          );
+        };
+        final txRepo = _RemoteStubTransactionRepository();
+
+        await tester.pumpWidget(
+          _buildRemoteDashboard(accountRepo: accountRepo, txRepo: txRepo),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            'Deposits in Remote Mode are restricted to administrators.',
+          ),
+          findsNothing,
+        );
+
+        await tester.tap(find.text('Deposit'));
+        await tester.pumpAndSettle();
+        expect(find.text('Admin Deposit'), findsOneWidget);
+
+        final fields = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(fields.at(0), 'NB-900002');
+        await tester.enterText(fields.at(1), '125.00');
+
+        // First attempt fails with NetworkFailure -> dialog stays open.
+        final submitButton = find.widgetWithText(ElevatedButton, 'Deposit');
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+        expect(accountRepo.adminDepositCalls, 1);
+        expect(find.byType(AlertDialog), findsOneWidget);
+
+        // Retry reuses exact same idempotency key and succeeds.
+        await tester.tap(submitButton);
+        await tester.pumpAndSettle();
+        expect(accountRepo.adminDepositCalls, 2);
+        expect(accountRepo.capturedIdempotencyKeys, hasLength(2));
+        expect(
+          accountRepo.capturedIdempotencyKeys[0],
+          accountRepo.capturedIdempotencyKeys[1],
+        );
+        expect(accountRepo.lastAdminTargetAccount, 'NB-900002');
+        expect(find.byType(AlertDialog), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Remote active customer can withdraw and transfer via RPCs and refreshes only after confirmed success',
+      (tester) async {
+        var balance = 50000;
+        final accountRepo = _RemoteStubAccountRepository();
+        accountRepo.isAdmin = false;
+        accountRepo.onGetCurrentAccount = () async => Success<BankAccount?>(
+          _remoteAccount(accountNumber: 'NB-900002', minorUnits: balance),
+        );
+        accountRepo.onWithdraw = (amount, key) async {
+          balance -= amount.minorUnits;
+          return Success<BankAccount>(
+            _remoteAccount(accountNumber: 'NB-900002', minorUnits: balance),
+          );
+        };
+        accountRepo.onTransfer = (recipientNumber, amount, key) async {
+          balance -= amount.minorUnits;
+          return Success<TransferReceipt>(
+            TransferReceipt(
+              transferId: 'tr-remote-1',
+              senderAccountId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+              recipientAccountId: null,
+              recipientAccountNumber: recipientNumber,
+              senderTransactionId: 'tx-debit-1',
+              recipientTransactionId: 'tx-credit-1',
+              amount: amount,
+              createdAt: DateTime.utc(2026, 11, 26, 12, 0),
+            ),
+          );
+        };
+        final txRepo = _RemoteStubTransactionRepository();
+
+        await tester.pumpWidget(
+          _buildRemoteDashboard(accountRepo: accountRepo, txRepo: txRepo),
+        );
+        await tester.pumpAndSettle();
+
+        // Deposit is disabled for ordinary Remote customer; Withdraw & Transfer enabled.
+        final tiles = tester
+            .widgetList<ActionTileButton>(find.byType(ActionTileButton))
+            .toList();
+        expect(tiles[0].onTap, isNull);
+        expect(tiles[1].onTap, isNotNull);
+        expect(tiles[2].onTap, isNotNull);
+
+        await tester.tap(find.text('Withdraw'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField),
+          ),
+          '100.00',
+        );
+        await tester.tap(find.text('Confirm'));
+        await tester.pumpAndSettle();
+        expect(find.text('USD 400.00'), findsOneWidget);
+
+        await tester.tap(find.text('Transfer'));
+        await tester.pumpAndSettle();
+        final transferFields = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(transferFields.at(0), 'NB-900003');
+        await tester.enterText(transferFields.at(1), '50.00');
+        await tester.tap(find.text('Send'));
+        await tester.pumpAndSettle();
+        expect(find.text('USD 350.00'), findsOneWidget);
       },
     );
   });

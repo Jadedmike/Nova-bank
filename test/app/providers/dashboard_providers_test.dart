@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bank_systm/app/backend_mode.dart';
 import 'package:bank_systm/app/providers/banking_providers.dart';
 import 'package:bank_systm/app/providers/dashboard_providers.dart';
+import 'package:bank_systm/core/domain/entities/admin_deposit_receipt.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
 import 'package:bank_systm/core/domain/entities/transaction_pagination.dart';
@@ -18,8 +19,26 @@ import 'package:flutter_test/flutter_test.dart';
 class _FakeAccountRepository implements AccountRepository {
   int getCurrentAccountCalls = 0;
   int provisionCalls = 0;
+  int isAdminCalls = 0;
+  FutureOr<Result<bool>> Function()? onIsCurrentUserAdmin;
   FutureOr<Result<BankAccount?>> Function()? onGetCurrentAccount;
   FutureOr<Result<BankAccount>> Function(String currencyCode)? onProvision;
+
+  @override
+  Future<Result<bool>> isCurrentUserAdmin() async {
+    isAdminCalls += 1;
+    return onIsCurrentUserAdmin != null
+        ? await onIsCurrentUserAdmin!()
+        : const Success<bool>(false);
+  }
+
+  @override
+  Future<Result<AdminDepositReceipt>> adminDeposit({
+    required String targetAccountNumber,
+    required Money amount,
+    required String idempotencyKey,
+    String? description,
+  }) async => const Failure<AdminDepositReceipt>(UnexpectedFailure());
 
   @override
   Future<Result<BankAccount?>> getCurrentAccount() async {
@@ -728,6 +747,59 @@ void main() {
         expect(txState.initialFailure, isNull);
         expect(txState.paginationFailure, isNull);
         expect(fakeTxRepo.pageCalls, hasLength(1));
+      },
+    );
+
+    test(
+      'adminCapabilityProvider resolves server-derived admin flag in Remote Mode, fails closed on error, clears on clear(), and skips RPC in Mock Mode',
+      () async {
+        final fakeAccountRepo = _FakeAccountRepository();
+        fakeAccountRepo.onIsCurrentUserAdmin = () => const Success<bool>(true);
+
+        final remoteContainer = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+            accountRepositoryProvider.overrideWithValue(fakeAccountRepo),
+          ],
+        );
+        addTearDown(remoteContainer.dispose);
+
+        final sub = remoteContainer.listen(
+          adminCapabilityProvider,
+          (_, _) {},
+          fireImmediately: true,
+        );
+        addTearDown(sub.close);
+
+        await _flushMicrotasks();
+        expect(remoteContainer.read(adminCapabilityProvider).isAdmin, isTrue);
+        expect(fakeAccountRepo.isAdminCalls, 1);
+
+        remoteContainer.read(adminCapabilityProvider.notifier).clear();
+        expect(remoteContainer.read(adminCapabilityProvider).isAdmin, isFalse);
+
+        // Error fails closed (isAdmin == false)
+        fakeAccountRepo.onIsCurrentUserAdmin = () =>
+            const Failure<bool>(NetworkFailure());
+        remoteContainer.read(authSessionEpochProvider.notifier).bump();
+        await _flushMicrotasks();
+        expect(remoteContainer.read(adminCapabilityProvider).isAdmin, isFalse);
+        expect(
+          remoteContainer.read(adminCapabilityProvider).failure,
+          isA<NetworkFailure>(),
+        );
+
+        // Mock mode skips RPC completely
+        final mockRepo = _FakeAccountRepository();
+        final mockContainer = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.mock),
+            accountRepositoryProvider.overrideWithValue(mockRepo),
+          ],
+        );
+        addTearDown(mockContainer.dispose);
+        expect(mockContainer.read(adminCapabilityProvider).isAdmin, isFalse);
+        expect(mockRepo.isAdminCalls, 0);
       },
     );
   });

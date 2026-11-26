@@ -1,9 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:bank_systm/app/backend_mode.dart';
+import 'package:bank_systm/core/domain/entities/admin_deposit_receipt.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
-import 'package:bank_systm/core/domain/entities/transfer_receipt.dart';
 import 'package:bank_systm/core/domain/money.dart';
 import 'package:bank_systm/core/errors/banking_failure.dart';
 import 'package:bank_systm/core/errors/result.dart';
@@ -18,9 +17,82 @@ class _FakeAccountDataSource implements SupabaseAccountDataSource {
       const <RemoteBankAccountRecord>[];
   RemoteBankAccountRecord? accountByIdToReturn;
   RemoteBankAccountRecord? provisionedToReturn;
+  bool isAdminToReturn = false;
+  RemoteAdminDepositReceiptRecord? adminDepositToReturn;
+  RemoteWithdrawalResultRecord? withdrawalToReturn;
+  RemoteTransferReceiptRecord? transferToReturn;
   Object? nextError;
   String? lastAccountId;
   String? lastCurrencyCode;
+  String? lastTargetAccountNumber;
+  String? lastIdempotencyKey;
+  int? lastAmountMinorUnits;
+
+  @override
+  Future<bool> isCurrentUserAdmin() async {
+    calls.add('isCurrentUserAdmin');
+    if (nextError != null) {
+      throw nextError!;
+    }
+    return isAdminToReturn;
+  }
+
+  @override
+  Future<RemoteAdminDepositReceiptRecord> adminDeposit({
+    required String targetAccountNumber,
+    required int amountMinorUnits,
+    required String currencyCode,
+    required String idempotencyKey,
+    String? description,
+  }) async {
+    calls.add('adminDeposit');
+    lastTargetAccountNumber = targetAccountNumber;
+    lastAmountMinorUnits = amountMinorUnits;
+    lastCurrencyCode = currencyCode;
+    lastIdempotencyKey = idempotencyKey;
+    if (nextError != null) {
+      throw nextError!;
+    }
+    return adminDepositToReturn!;
+  }
+
+  @override
+  Future<RemoteWithdrawalResultRecord> withdrawFunds({
+    required int amountMinorUnits,
+    required String currencyCode,
+    required String idempotencyKey,
+    String? accountId,
+    String? description,
+  }) async {
+    calls.add('withdrawFunds');
+    lastAmountMinorUnits = amountMinorUnits;
+    lastCurrencyCode = currencyCode;
+    lastIdempotencyKey = idempotencyKey;
+    if (nextError != null) {
+      throw nextError!;
+    }
+    return withdrawalToReturn!;
+  }
+
+  @override
+  Future<RemoteTransferReceiptRecord> transferFunds({
+    required String recipientAccountNumber,
+    required int amountMinorUnits,
+    required String currencyCode,
+    required String idempotencyKey,
+    String? senderAccountId,
+    String? description,
+  }) async {
+    calls.add('transferFunds');
+    lastTargetAccountNumber = recipientAccountNumber;
+    lastAmountMinorUnits = amountMinorUnits;
+    lastCurrencyCode = currencyCode;
+    lastIdempotencyKey = idempotencyKey;
+    if (nextError != null) {
+      throw nextError!;
+    }
+    return transferToReturn!;
+  }
 
   @override
   Future<List<RemoteBankAccountRecord>> getAccounts() async {
@@ -277,46 +349,210 @@ void main() {
     });
   });
 
-  group('SupabaseAccountRepository unavailable mutations', () {
+  group('SupabaseAccountRepository financial RPCs & admin capability', () {
+    const validUuid = '33333333-3333-4333-8333-333333333301';
+
+    test('isCurrentUserAdmin forwards RPC result and maps errors', () async {
+      fakeDataSource.isAdminToReturn = true;
+      expect((await repository.isCurrentUserAdmin()).valueOrNull, isTrue);
+
+      fakeDataSource.nextError = supabase.AuthSessionMissingException();
+      expect(
+        (await repository.isCurrentUserAdmin()).failureOrNull,
+        const UnauthenticatedFailure(code: 'session_expired'),
+      );
+    });
+
     test(
-      'deposit, withdraw, and transfer return Failure(UnexpectedFailure(RemoteBackendUnavailableException)) without invoking datasource',
+      'ordinary deposit() is rejected as admin_required without invoking datasource',
       () async {
-        final amount = Money.fromMinorUnits(1000, currencyCode: 'USD');
-
-        final depositResult = await repository.deposit(
-          amount: amount,
-          idempotencyKey: 'dep-1',
+        final result = await repository.deposit(
+          amount: Money.fromMinorUnits(1000, currencyCode: 'USD'),
+          idempotencyKey: validUuid,
         );
-        final withdrawResult = await repository.withdraw(
-          amount: amount,
-          idempotencyKey: 'wd-1',
+        expect(
+          result.failureOrNull,
+          const UnauthorizedFailure(
+            resource: 'deposit',
+            action: 'admin_required',
+          ),
         );
-        final transferResult = await repository.transfer(
-          recipientAccountId: 'NB-100001',
-          amount: amount,
-          idempotencyKey: 'tr-1',
-        );
-
-        expect(depositResult, isA<Failure<BankAccount>>());
-        expect(withdrawResult, isA<Failure<BankAccount>>());
-        expect(transferResult, isA<Failure<TransferReceipt>>());
-
-        for (final failure in <BankingFailure?>[
-          depositResult.failureOrNull,
-          withdrawResult.failureOrNull,
-          transferResult.failureOrNull,
-        ]) {
-          expect(
-            failure,
-            isA<UnexpectedFailure>().having(
-              (f) => f.cause,
-              'cause',
-              isA<RemoteBackendUnavailableException>(),
-            ),
-          );
-        }
-
         expect(fakeDataSource.calls, isEmpty);
+      },
+    );
+
+    test(
+      'adminDeposit validates inputs, returns AdminDepositReceipt, forwards exact idempotencyKey, and maps SQL errors',
+      () async {
+        final now = DateTime.utc(2026, 11, 26, 12, 0);
+        fakeDataSource.adminDepositToReturn = RemoteAdminDepositReceiptRecord(
+          transactionId: 'tx-dep-1',
+          accountNumber: 'NB-900002',
+          amountMinorUnits: 12500,
+          balanceMinorUnits: 62500,
+          currencyCode: 'USD',
+          fractionalDigits: 2,
+          performedByUserId: '10000000-0000-4000-8000-000000000001',
+          createdAt: now,
+        );
+
+        final result = await repository.adminDeposit(
+          targetAccountNumber: ' nb-900002 ',
+          amount: Money.fromMinorUnits(12500, currencyCode: 'USD'),
+          idempotencyKey: validUuid,
+        );
+        expect(result, isA<Success<AdminDepositReceipt>>());
+        final receipt = result.valueOrNull!;
+        expect(receipt.transactionId, 'tx-dep-1');
+        expect(receipt.accountNumber, 'NB-900002');
+        expect(receipt.amount.minorUnits, 12500);
+        expect(receipt.balance.minorUnits, 62500);
+        expect(fakeDataSource.lastTargetAccountNumber, 'NB-900002');
+        expect(fakeDataSource.lastIdempotencyKey, validUuid);
+
+        // SQL 42501 admin_required -> UnauthorizedFailure(action: 'admin_required')
+        fakeDataSource.nextError = const supabase.PostgrestException(
+          message: 'Admin authorization required',
+          code: '42501',
+          details: 'admin_required',
+        );
+        final denied = await repository.adminDeposit(
+          targetAccountNumber: 'NB-900002',
+          amount: Money.fromMinorUnits(1000, currencyCode: 'USD'),
+          idempotencyKey: validUuid,
+        );
+        expect(
+          denied.failureOrNull,
+          const UnauthorizedFailure(
+            resource: 'admin_deposit',
+            action: 'admin_required',
+          ),
+        );
+
+        // SQL 23505 idempotency_key_reused -> ConflictFailure
+        fakeDataSource.nextError = const supabase.PostgrestException(
+          message: 'Idempotency key reused',
+          code: '23505',
+          details: 'idempotency_key_reused',
+        );
+        final reused = await repository.adminDeposit(
+          targetAccountNumber: 'NB-900002',
+          amount: Money.fromMinorUnits(1000, currencyCode: 'USD'),
+          idempotencyKey: validUuid,
+        );
+        expect(
+          reused.failureOrNull,
+          const ConflictFailure(
+            resource: 'admin_deposit',
+            code: 'idempotency_key_reused',
+          ),
+        );
+      },
+    );
+
+    test(
+      'withdraw maps updated BankAccount and maps P0001 insufficient_funds with HINT balance',
+      () async {
+        final now = DateTime.utc(2026, 11, 26, 12, 0);
+        fakeDataSource.withdrawalToReturn = RemoteWithdrawalResultRecord(
+          transactionId: 'tx-wd-1',
+          accountId: 'a2000000-0000-4000-8000-000000000002',
+          accountNumber: 'NB-900002',
+          amountMinorUnits: 5000,
+          balanceMinorUnits: 45000,
+          currencyCode: 'USD',
+          fractionalDigits: 2,
+          performedByUserId: '20000000-0000-4000-8000-000000000002',
+          createdAt: now,
+        );
+
+        final ok = await repository.withdraw(
+          amount: Money.fromMinorUnits(5000, currencyCode: 'USD'),
+          idempotencyKey: validUuid,
+        );
+        expect(ok.valueOrNull!.balance.minorUnits, 45000);
+        expect(ok.valueOrNull!.accountNumber, 'NB-900002');
+        expect(fakeDataSource.lastIdempotencyKey, validUuid);
+
+        fakeDataSource.nextError = const supabase.PostgrestException(
+          message: 'Insufficient funds',
+          code: 'P0001',
+          details: 'insufficient_funds',
+          hint: '2000',
+        );
+        final insufficient = await repository.withdraw(
+          amount: Money.fromMinorUnits(8000, currencyCode: 'USD'),
+          idempotencyKey: validUuid,
+        );
+        expect(
+          insufficient.failureOrNull,
+          InsufficientFundsFailure(
+            requiredAmount: Money.fromMinorUnits(8000, currencyCode: 'USD'),
+            availableAmount: Money.fromMinorUnits(2000, currencyCode: 'USD'),
+          ),
+        );
+      },
+    );
+
+    test(
+      'transfer maps TransferReceipt with null recipientAccountId and real recipientAccountNumber and maps SQL errors',
+      () async {
+        final now = DateTime.utc(2026, 11, 26, 12, 0);
+        fakeDataSource.transferToReturn = RemoteTransferReceiptRecord(
+          transferId: 'tr-1',
+          senderAccountId: 'a2000000-0000-4000-8000-000000000002',
+          senderAccountNumber: 'NB-900002',
+          recipientAccountNumber: 'NB-900003',
+          senderTransactionId: 'tx-debit-1',
+          recipientTransactionId: 'tx-credit-1',
+          amountMinorUnits: 15000,
+          senderBalanceMinorUnits: 35000,
+          currencyCode: 'USD',
+          fractionalDigits: 2,
+          performedByUserId: '20000000-0000-4000-8000-000000000002',
+          createdAt: now,
+        );
+
+        final ok = await repository.transfer(
+          recipientAccountId: 'nb-900003',
+          amount: Money.fromMinorUnits(15000, currencyCode: 'USD'),
+          idempotencyKey: validUuid,
+        );
+        final receipt = ok.valueOrNull!;
+        expect(receipt.transferId, 'tr-1');
+        expect(receipt.recipientAccountId, isNull);
+        expect(receipt.recipientAccountNumber, 'NB-900003');
+        expect(receipt.amount.minorUnits, 15000);
+        expect(fakeDataSource.lastTargetAccountNumber, 'NB-900003');
+        expect(fakeDataSource.lastIdempotencyKey, validUuid);
+
+        fakeDataSource.nextError = const supabase.PostgrestException(
+          message: 'Cannot transfer to the same account',
+          code: '23505',
+          details: 'self_transfer',
+        );
+        expect(
+          (await repository.transfer(
+            recipientAccountId: 'NB-900002',
+            amount: Money.fromMinorUnits(1000, currencyCode: 'USD'),
+            idempotencyKey: validUuid,
+          )).failureOrNull,
+          const ConflictFailure(resource: 'transfer', code: 'self_transfer'),
+        );
+
+        fakeDataSource.nextError = const supabase.PostgrestException(
+          message: 'Recipient account not found',
+          code: 'P0002',
+          details: 'recipient_account_not_found',
+        );
+        expect(
+          (await repository.transfer(
+            recipientAccountId: 'NB-999999',
+            amount: Money.fromMinorUnits(1000, currencyCode: 'USD'),
+            idempotencyKey: validUuid,
+          )).failureOrNull,
+          const NotFoundFailure(resource: 'recipient_account'),
+        );
       },
     );
   });

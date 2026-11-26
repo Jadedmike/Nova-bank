@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:bank_systm/app/app.dart';
 import 'package:bank_systm/app/providers/banking_providers.dart';
+import 'package:bank_systm/core/domain/entities/admin_deposit_receipt.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
 import 'package:bank_systm/core/domain/entities/registration_result.dart';
@@ -142,6 +143,22 @@ class _CountingAccountRepository implements AccountRepository {
   Result<TransferReceipt>? nextTransferOverride;
 
   _CountingAccountRepository(this._delegate);
+
+  @override
+  Future<Result<bool>> isCurrentUserAdmin() => _delegate.isCurrentUserAdmin();
+
+  @override
+  Future<Result<AdminDepositReceipt>> adminDeposit({
+    required String targetAccountNumber,
+    required Money amount,
+    required String idempotencyKey,
+    String? description,
+  }) => _delegate.adminDeposit(
+    targetAccountNumber: targetAccountNumber,
+    amount: amount,
+    idempotencyKey: idempotencyKey,
+    description: description,
+  );
 
   @override
   Future<Result<List<BankAccount>>> getAccounts() => _delegate.getAccounts();
@@ -2544,6 +2561,22 @@ class _ControlledSubmissionAccountRepository implements AccountRepository {
     this._delegate, {
     required this.depositCompleter,
   });
+
+  @override
+  Future<Result<bool>> isCurrentUserAdmin() => _delegate.isCurrentUserAdmin();
+
+  @override
+  Future<Result<AdminDepositReceipt>> adminDeposit({
+    required String targetAccountNumber,
+    required Money amount,
+    required String idempotencyKey,
+    String? description,
+  }) => _delegate.adminDeposit(
+    targetAccountNumber: targetAccountNumber,
+    amount: amount,
+    idempotencyKey: idempotencyKey,
+    description: description,
+  );
 
   @override
   Future<Result<List<BankAccount>>> getAccounts() => _delegate.getAccounts();

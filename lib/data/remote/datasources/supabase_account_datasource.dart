@@ -1,7 +1,9 @@
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
 import '../../../core/domain/currency_metadata.dart';
+import '../../../core/domain/entities/admin_deposit_receipt.dart';
 import '../../../core/domain/entities/bank_account.dart';
+import '../../../core/domain/entities/transfer_receipt.dart';
 import '../../../core/domain/money.dart';
 
 /// Strict DTO representing a row returned from `public.bank_accounts` or
@@ -262,6 +264,132 @@ class SupabaseAccountDataSource {
     );
   }
 
+  /// Invokes `public.is_current_user_admin()` to check trusted server-derived
+  /// Admin capability for the active authenticated user.
+  Future<bool> isCurrentUserAdmin() async {
+    await _requireActiveSession();
+
+    final dynamic response = await _client.rpc('is_current_user_admin');
+    if (response is! bool) {
+      throw const FormatException(
+        'Expected a boolean response from is_current_user_admin RPC.',
+      );
+    }
+    return response;
+  }
+
+  /// Invokes `public.admin_deposit` via PostgREST RPC and strictly parses the
+  /// minimal confirmation payload without fabricating account/owner IDs.
+  Future<RemoteAdminDepositReceiptRecord> adminDeposit({
+    required String targetAccountNumber,
+    required int amountMinorUnits,
+    required String currencyCode,
+    required String idempotencyKey,
+    String? description,
+  }) async {
+    await _requireActiveSession();
+
+    final trimmedDescription = description?.trim();
+    final params = <String, dynamic>{
+      'p_target_account_number': targetAccountNumber.trim().toUpperCase(),
+      'p_amount_minor_units': amountMinorUnits,
+      'p_currency_code': currencyCode.trim().toUpperCase(),
+      'p_idempotency_key': idempotencyKey.trim(),
+      if (trimmedDescription != null && trimmedDescription.isNotEmpty)
+        'p_description': trimmedDescription,
+    };
+
+    final dynamic response = await _client.rpc('admin_deposit', params: params);
+    if (response is! Map) {
+      throw const FormatException(
+        'Expected a JSON object from admin_deposit RPC.',
+      );
+    }
+
+    return RemoteAdminDepositReceiptRecord.fromJson(
+      Map<String, dynamic>.from(response),
+    );
+  }
+
+  /// Invokes `public.withdraw_funds` via PostgREST RPC and strictly parses the
+  /// returned withdrawal confirmation payload.
+  Future<RemoteWithdrawalResultRecord> withdrawFunds({
+    required int amountMinorUnits,
+    required String currencyCode,
+    required String idempotencyKey,
+    String? accountId,
+    String? description,
+  }) async {
+    await _requireActiveSession();
+
+    final trimmedAccountId = accountId?.trim();
+    final trimmedDescription = description?.trim();
+    final params = <String, dynamic>{
+      'p_amount_minor_units': amountMinorUnits,
+      'p_currency_code': currencyCode.trim().toUpperCase(),
+      'p_idempotency_key': idempotencyKey.trim(),
+      if (trimmedAccountId != null && trimmedAccountId.isNotEmpty)
+        'p_account_id': trimmedAccountId,
+      if (trimmedDescription != null && trimmedDescription.isNotEmpty)
+        'p_description': trimmedDescription,
+    };
+
+    final dynamic response = await _client.rpc(
+      'withdraw_funds',
+      params: params,
+    );
+    if (response is! Map) {
+      throw const FormatException(
+        'Expected a JSON object from withdraw_funds RPC.',
+      );
+    }
+
+    return RemoteWithdrawalResultRecord.fromJson(
+      Map<String, dynamic>.from(response),
+    );
+  }
+
+  /// Invokes `public.transfer_funds` via PostgREST RPC and strictly parses the
+  /// returned transfer confirmation payload (without fabricating any recipient
+  /// internal UUID).
+  Future<RemoteTransferReceiptRecord> transferFunds({
+    required String recipientAccountNumber,
+    required int amountMinorUnits,
+    required String currencyCode,
+    required String idempotencyKey,
+    String? senderAccountId,
+    String? description,
+  }) async {
+    await _requireActiveSession();
+
+    final trimmedSenderAccountId = senderAccountId?.trim();
+    final trimmedDescription = description?.trim();
+    final params = <String, dynamic>{
+      'p_recipient_account_number': recipientAccountNumber.trim().toUpperCase(),
+      'p_amount_minor_units': amountMinorUnits,
+      'p_currency_code': currencyCode.trim().toUpperCase(),
+      'p_idempotency_key': idempotencyKey.trim(),
+      if (trimmedSenderAccountId != null && trimmedSenderAccountId.isNotEmpty)
+        'p_sender_account_id': trimmedSenderAccountId,
+      if (trimmedDescription != null && trimmedDescription.isNotEmpty)
+        'p_description': trimmedDescription,
+    };
+
+    final dynamic response = await _client.rpc(
+      'transfer_funds',
+      params: params,
+    );
+    if (response is! Map) {
+      throw const FormatException(
+        'Expected a JSON object from transfer_funds RPC.',
+      );
+    }
+
+    return RemoteTransferReceiptRecord.fromJson(
+      Map<String, dynamic>.from(response),
+    );
+  }
+
   Future<void> _requireActiveSession() async {
     final session = await _client.auth.getSession();
     if (session == null ||
@@ -269,5 +397,376 @@ class SupabaseAccountDataSource {
         session.user.id.trim().isEmpty) {
       throw supabase.AuthSessionMissingException();
     }
+  }
+}
+
+/// Strict DTO for the confirmation JSON returned by `public.admin_deposit`.
+final class RemoteAdminDepositReceiptRecord {
+  final String transactionId;
+  final String accountNumber;
+  final int amountMinorUnits;
+  final int balanceMinorUnits;
+  final String currencyCode;
+  final int fractionalDigits;
+  final String performedByUserId;
+  final DateTime createdAt;
+
+  const RemoteAdminDepositReceiptRecord({
+    required this.transactionId,
+    required this.accountNumber,
+    required this.amountMinorUnits,
+    required this.balanceMinorUnits,
+    required this.currencyCode,
+    required this.fractionalDigits,
+    required this.performedByUserId,
+    required this.createdAt,
+  });
+
+  factory RemoteAdminDepositReceiptRecord.fromJson(Map<String, dynamic> json) {
+    final transactionId = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'transaction_id',
+    );
+    final accountNumber = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'account_number',
+    );
+    final rawCurrency = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'currency_code',
+    );
+    final currencyCode = rawCurrency.trim().toUpperCase();
+    if (!RemoteBankAccountRecord._currencyPattern.hasMatch(currencyCode)) {
+      throw const FormatException(
+        'Invalid currency_code in admin_deposit response.',
+      );
+    }
+    final fractionalDigits = RemoteBankAccountRecord._parseFractionalDigits(
+      json['fractional_digits'],
+    );
+    final amountMinorUnits = RemoteBankAccountRecord._parseBalanceMinorUnits(
+      json['amount_minor_units'],
+    );
+    if (amountMinorUnits <= 0) {
+      throw const FormatException(
+        'amount_minor_units in admin_deposit response must be positive.',
+      );
+    }
+    final balanceMinorUnits = RemoteBankAccountRecord._parseBalanceMinorUnits(
+      json['balance_minor_units'],
+    );
+    final performedByUserId = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'performed_by_user_id',
+    );
+    final createdAt = RemoteBankAccountRecord._parseTimestamp(
+      json,
+      'created_at',
+    );
+
+    try {
+      Money.fromMinorUnits(
+        amountMinorUnits,
+        currencyCode: currencyCode,
+        fractionalDigits: fractionalDigits,
+      );
+      Money.fromMinorUnits(
+        balanceMinorUnits,
+        currencyCode: currencyCode,
+        fractionalDigits: fractionalDigits,
+      );
+    } on ArgumentError catch (error) {
+      throw FormatException('Invalid admin_deposit monetary metadata: $error');
+    }
+
+    return RemoteAdminDepositReceiptRecord(
+      transactionId: transactionId,
+      accountNumber: accountNumber,
+      amountMinorUnits: amountMinorUnits,
+      balanceMinorUnits: balanceMinorUnits,
+      currencyCode: currencyCode,
+      fractionalDigits: fractionalDigits,
+      performedByUserId: performedByUserId,
+      createdAt: createdAt,
+    );
+  }
+
+  AdminDepositReceipt toDomain() {
+    return AdminDepositReceipt(
+      transactionId: transactionId,
+      accountNumber: accountNumber,
+      amount: Money.fromMinorUnits(
+        amountMinorUnits,
+        currencyCode: currencyCode,
+        fractionalDigits: fractionalDigits,
+      ),
+      balance: Money.fromMinorUnits(
+        balanceMinorUnits,
+        currencyCode: currencyCode,
+        fractionalDigits: fractionalDigits,
+      ),
+      performedByUserId: performedByUserId,
+      createdAt: createdAt,
+    );
+  }
+}
+
+/// Strict DTO for the confirmation JSON returned by `public.withdraw_funds`.
+final class RemoteWithdrawalResultRecord {
+  final String transactionId;
+  final String accountId;
+  final String accountNumber;
+  final int amountMinorUnits;
+  final int balanceMinorUnits;
+  final String currencyCode;
+  final int fractionalDigits;
+  final String performedByUserId;
+  final DateTime createdAt;
+
+  const RemoteWithdrawalResultRecord({
+    required this.transactionId,
+    required this.accountId,
+    required this.accountNumber,
+    required this.amountMinorUnits,
+    required this.balanceMinorUnits,
+    required this.currencyCode,
+    required this.fractionalDigits,
+    required this.performedByUserId,
+    required this.createdAt,
+  });
+
+  factory RemoteWithdrawalResultRecord.fromJson(Map<String, dynamic> json) {
+    final transactionId = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'transaction_id',
+    );
+    final accountId = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'account_id',
+    );
+    final accountNumber = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'account_number',
+    );
+    final rawCurrency = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'currency_code',
+    );
+    final currencyCode = rawCurrency.trim().toUpperCase();
+    if (!RemoteBankAccountRecord._currencyPattern.hasMatch(currencyCode)) {
+      throw const FormatException(
+        'Invalid currency_code in withdraw_funds response.',
+      );
+    }
+    final fractionalDigits = RemoteBankAccountRecord._parseFractionalDigits(
+      json['fractional_digits'],
+    );
+    final amountMinorUnits = RemoteBankAccountRecord._parseBalanceMinorUnits(
+      json['amount_minor_units'],
+    );
+    if (amountMinorUnits <= 0) {
+      throw const FormatException(
+        'amount_minor_units in withdraw_funds response must be positive.',
+      );
+    }
+    final balanceMinorUnits = RemoteBankAccountRecord._parseBalanceMinorUnits(
+      json['balance_minor_units'],
+    );
+    final performedByUserId = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'performed_by_user_id',
+    );
+    final createdAt = RemoteBankAccountRecord._parseTimestamp(
+      json,
+      'created_at',
+    );
+
+    try {
+      Money.fromMinorUnits(
+        amountMinorUnits,
+        currencyCode: currencyCode,
+        fractionalDigits: fractionalDigits,
+      );
+      Money.fromMinorUnits(
+        balanceMinorUnits,
+        currencyCode: currencyCode,
+        fractionalDigits: fractionalDigits,
+      );
+    } on ArgumentError catch (error) {
+      throw FormatException('Invalid withdraw_funds monetary metadata: $error');
+    }
+
+    return RemoteWithdrawalResultRecord(
+      transactionId: transactionId,
+      accountId: accountId,
+      accountNumber: accountNumber,
+      amountMinorUnits: amountMinorUnits,
+      balanceMinorUnits: balanceMinorUnits,
+      currencyCode: currencyCode,
+      fractionalDigits: fractionalDigits,
+      performedByUserId: performedByUserId,
+      createdAt: createdAt,
+    );
+  }
+
+  /// Maps the confirmed withdrawal response to the updated active [BankAccount].
+  ///
+  /// The `withdraw_funds` RPC guarantees `owner_user_id = performed_by_user_id`
+  /// and `status = 'active'` for every successful withdrawal.
+  BankAccount toAccountDomain() {
+    return BankAccount(
+      id: accountId,
+      ownerUserId: performedByUserId,
+      accountNumber: accountNumber,
+      balance: Money.fromMinorUnits(
+        balanceMinorUnits,
+        currencyCode: currencyCode,
+        fractionalDigits: fractionalDigits,
+      ),
+      status: BankAccountStatus.active,
+    );
+  }
+}
+
+/// Strict DTO for the confirmation JSON returned by `public.transfer_funds`.
+///
+/// Preserves the privacy invariant that `recipient_account_id` is omitted by
+/// PostgreSQL and maps to `null` in [TransferReceipt.recipientAccountId].
+final class RemoteTransferReceiptRecord {
+  final String transferId;
+  final String senderAccountId;
+  final String senderAccountNumber;
+  final String recipientAccountNumber;
+  final String senderTransactionId;
+  final String recipientTransactionId;
+  final int amountMinorUnits;
+  final int senderBalanceMinorUnits;
+  final String currencyCode;
+  final int fractionalDigits;
+  final String performedByUserId;
+  final DateTime createdAt;
+
+  const RemoteTransferReceiptRecord({
+    required this.transferId,
+    required this.senderAccountId,
+    required this.senderAccountNumber,
+    required this.recipientAccountNumber,
+    required this.senderTransactionId,
+    required this.recipientTransactionId,
+    required this.amountMinorUnits,
+    required this.senderBalanceMinorUnits,
+    required this.currencyCode,
+    required this.fractionalDigits,
+    required this.performedByUserId,
+    required this.createdAt,
+  });
+
+  factory RemoteTransferReceiptRecord.fromJson(Map<String, dynamic> json) {
+    final transferId = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'transfer_id',
+    );
+    final senderAccountId = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'sender_account_id',
+    );
+    final senderAccountNumber = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'sender_account_number',
+    );
+    final recipientAccountNumber =
+        RemoteBankAccountRecord._requireNonEmptyString(
+          json,
+          'recipient_account_number',
+        );
+    final senderTransactionId = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'sender_transaction_id',
+    );
+    final recipientTransactionId =
+        RemoteBankAccountRecord._requireNonEmptyString(
+          json,
+          'recipient_transaction_id',
+        );
+    final rawCurrency = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'currency_code',
+    );
+    final currencyCode = rawCurrency.trim().toUpperCase();
+    if (!RemoteBankAccountRecord._currencyPattern.hasMatch(currencyCode)) {
+      throw const FormatException(
+        'Invalid currency_code in transfer_funds response.',
+      );
+    }
+    final fractionalDigits = RemoteBankAccountRecord._parseFractionalDigits(
+      json['fractional_digits'],
+    );
+    final amountMinorUnits = RemoteBankAccountRecord._parseBalanceMinorUnits(
+      json['amount_minor_units'],
+    );
+    if (amountMinorUnits <= 0) {
+      throw const FormatException(
+        'amount_minor_units in transfer_funds response must be positive.',
+      );
+    }
+    final senderBalanceMinorUnits =
+        RemoteBankAccountRecord._parseBalanceMinorUnits(
+          json['sender_balance_minor_units'],
+        );
+    final performedByUserId = RemoteBankAccountRecord._requireNonEmptyString(
+      json,
+      'performed_by_user_id',
+    );
+    final createdAt = RemoteBankAccountRecord._parseTimestamp(
+      json,
+      'created_at',
+    );
+
+    try {
+      Money.fromMinorUnits(
+        amountMinorUnits,
+        currencyCode: currencyCode,
+        fractionalDigits: fractionalDigits,
+      );
+      Money.fromMinorUnits(
+        senderBalanceMinorUnits,
+        currencyCode: currencyCode,
+        fractionalDigits: fractionalDigits,
+      );
+    } on ArgumentError catch (error) {
+      throw FormatException('Invalid transfer_funds monetary metadata: $error');
+    }
+
+    return RemoteTransferReceiptRecord(
+      transferId: transferId,
+      senderAccountId: senderAccountId,
+      senderAccountNumber: senderAccountNumber,
+      recipientAccountNumber: recipientAccountNumber,
+      senderTransactionId: senderTransactionId,
+      recipientTransactionId: recipientTransactionId,
+      amountMinorUnits: amountMinorUnits,
+      senderBalanceMinorUnits: senderBalanceMinorUnits,
+      currencyCode: currencyCode,
+      fractionalDigits: fractionalDigits,
+      performedByUserId: performedByUserId,
+      createdAt: createdAt,
+    );
+  }
+
+  TransferReceipt toDomain() {
+    return TransferReceipt(
+      transferId: transferId,
+      senderAccountId: senderAccountId,
+      recipientAccountId: null,
+      recipientAccountNumber: recipientAccountNumber,
+      senderTransactionId: senderTransactionId,
+      recipientTransactionId: recipientTransactionId,
+      amount: Money.fromMinorUnits(
+        amountMinorUnits,
+        currencyCode: currencyCode,
+        fractionalDigits: fractionalDigits,
+      ),
+      createdAt: createdAt,
+    );
   }
 }

@@ -254,6 +254,7 @@ void main() {
             transferId: 'trf-1',
             senderAccountId: 'NB-200001',
             recipientAccountId: 'NB-100001',
+            recipientAccountNumber: 'NB-100001',
             senderTransactionId: 'tx-1',
             recipientTransactionId: 'tx-2',
             amount: transferAmount,

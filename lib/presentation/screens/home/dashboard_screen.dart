@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/backend_mode.dart';
 import '../../../app/providers/banking_providers.dart';
 import '../../../app/providers/dashboard_providers.dart';
+import '../../../core/domain/entities/admin_deposit_receipt.dart';
 import '../../../core/domain/entities/bank_account.dart';
 import '../../../core/domain/entities/transfer_receipt.dart';
 import '../../../core/domain/money.dart';
@@ -39,6 +40,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     if (!mounted) return;
     ref.read(transactionHistoryProvider.notifier).clear();
     ref.read(accountDashboardProvider.notifier).clear();
+    ref.read(adminCapabilityProvider.notifier).clear();
   }
 
   bool _handleSessionExpiration(BankingFailure failure) {
@@ -94,7 +96,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     required String title,
     required bool isDeposit,
   }) async {
-    if (ref.read(backendModeProvider) == BackendMode.remote) {
+    if (isDeposit && ref.read(backendModeProvider) == BackendMode.remote) {
       return;
     }
 
@@ -161,11 +163,78 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  Future<void> _showTransferDialog() async {
-    if (ref.read(backendModeProvider) == BackendMode.remote) {
+  Future<void> _showAdminDepositDialog() async {
+    if (ref.read(backendModeProvider) != BackendMode.remote ||
+        !ref.read(adminCapabilityProvider).isAdmin) {
       return;
     }
 
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return _AdminDepositDialog(
+          onSubmit:
+              (rawTargetAccountNumber, rawAmountText, idempotencyKey) async {
+                final targetAccountNumber = rawTargetAccountNumber
+                    .trim()
+                    .toUpperCase();
+                final parsedAmount = Money.tryParseMajorUnits(
+                  rawAmountText.trim(),
+                  currencyCode: 'USD',
+                  fractionalDigits: 2,
+                );
+
+                if (targetAccountNumber.isEmpty ||
+                    parsedAmount == null ||
+                    !parsedAmount.isPositive) {
+                  _showMessage('Enter valid data');
+                  return;
+                }
+
+                final result = await ref
+                    .read(accountRepositoryProvider)
+                    .adminDeposit(
+                      targetAccountNumber: targetAccountNumber,
+                      amount: parsedAmount,
+                      idempotencyKey: idempotencyKey,
+                    );
+
+                switch (result) {
+                  case Success<AdminDepositReceipt>(:final value):
+                    if (dialogContext.mounted) {
+                      Navigator.pop(dialogContext);
+                    }
+                    if (!mounted) return;
+                    _showMessage(
+                      'Deposited ${value.amount} to ${value.accountNumber}',
+                    );
+                    final currentAccount = ref
+                        .read(accountDashboardProvider)
+                        .account;
+                    if (currentAccount != null &&
+                        currentAccount.accountNumber.toUpperCase() ==
+                            value.accountNumber.toUpperCase()) {
+                      await _reloadAfterMutation(currentAccount.id);
+                    }
+                  case Failure<AdminDepositReceipt>(:final failure):
+                    if (failure is UnauthenticatedFailure) {
+                      if (dialogContext.mounted) {
+                        Navigator.pop(dialogContext);
+                      }
+                      if (!mounted) return;
+                      _handleSessionExpiration(failure);
+                      return;
+                    }
+                    if (!mounted) return;
+                    _showMessage(_mapFailureMessage(failure));
+                }
+              },
+        );
+      },
+    );
+  }
+
+  Future<void> _showTransferDialog() async {
     final accountState = ref.read(accountDashboardProvider);
     final currentAccount = accountState.account;
     if (currentAccount == null) {
@@ -391,16 +460,26 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     required BackendMode backendMode,
     required AccountDashboardState accountState,
     required TransactionHistoryState txState,
+    required AdminCapabilityState adminState,
   }) {
     final currentAccount = accountState.account;
     final isRemoteMode = backendMode == BackendMode.remote;
     final isInactiveAccount =
         currentAccount != null &&
         currentAccount.status != BankAccountStatus.active;
-    final actionsDisabled = isRemoteMode || isInactiveAccount;
-    final disabledTooltip = isRemoteMode
-        ? 'Unavailable in Remote Mode'
-        : 'Account is ${currentAccount?.status.name}';
+    final customerActionsDisabled = isRemoteMode
+        ? (currentAccount == null || isInactiveAccount)
+        : isInactiveAccount;
+    final customerDisabledTooltip = currentAccount == null
+        ? 'Account unavailable'
+        : 'Account is ${currentAccount.status.name}';
+
+    final bool depositDisabled = isRemoteMode
+        ? !adminState.isAdmin
+        : isInactiveAccount;
+    final String? depositTooltip = isRemoteMode
+        ? (adminState.isAdmin ? 'Admin Deposit' : 'Admin only in Remote Mode')
+        : (isInactiveAccount ? customerDisabledTooltip : null);
 
     final accountErrorMessage = accountState.failure != null
         ? _mapFailureMessage(accountState.failure!)
@@ -447,15 +526,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         child: ActionTileButton(
                           title: 'Deposit',
                           icon: Icons.arrow_downward_rounded,
-                          tooltip: actionsDisabled ? disabledTooltip : null,
-                          onTap: actionsDisabled
+                          tooltip: depositTooltip,
+                          onTap: depositDisabled
                               ? null
-                              : () {
-                                  _showAmountDialog(
-                                    title: 'Deposit',
-                                    isDeposit: true,
-                                  );
-                                },
+                              : (isRemoteMode
+                                    ? _showAdminDepositDialog
+                                    : () {
+                                        _showAmountDialog(
+                                          title: 'Deposit',
+                                          isDeposit: true,
+                                        );
+                                      }),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -463,8 +544,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         child: ActionTileButton(
                           title: 'Withdraw',
                           icon: Icons.arrow_upward_rounded,
-                          tooltip: actionsDisabled ? disabledTooltip : null,
-                          onTap: actionsDisabled
+                          tooltip: customerActionsDisabled
+                              ? customerDisabledTooltip
+                              : null,
+                          onTap: customerActionsDisabled
                               ? null
                               : () {
                                   _showAmountDialog(
@@ -479,16 +562,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         child: ActionTileButton(
                           title: 'Transfer',
                           icon: Icons.swap_horiz_rounded,
-                          tooltip: actionsDisabled ? disabledTooltip : null,
-                          onTap: actionsDisabled ? null : _showTransferDialog,
+                          tooltip: customerActionsDisabled
+                              ? customerDisabledTooltip
+                              : null,
+                          onTap: customerActionsDisabled
+                              ? null
+                              : _showTransferDialog,
                         ),
                       ),
                     ],
                   ),
-                  if (isRemoteMode) ...<Widget>[
+                  if (isRemoteMode && !adminState.isAdmin) ...<Widget>[
                     const SizedBox(height: 12),
                     Text(
-                      'Deposits, withdrawals, and transfers are currently unavailable in Remote Mode.',
+                      'Deposits in Remote Mode are restricted to administrators.',
                       style: AppTextStyles.caption,
                     ),
                   ],
@@ -540,6 +627,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final backendMode = ref.watch(backendModeProvider);
     final accountState = ref.watch(accountDashboardProvider);
     final txState = ref.watch(transactionHistoryProvider);
+    final adminState = ref.watch(adminCapabilityProvider);
     final glassTheme =
         Theme.of(context).extension<AppGlassTheme>() ?? AppGlassTheme.standard;
 
@@ -563,6 +651,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               backendMode: backendMode,
               accountState: accountState,
               txState: txState,
+              adminState: adminState,
             ),
             ActivityTabView(
               transactions: txState.items,
@@ -878,6 +967,128 @@ class _TransferDialogState extends State<_TransferDialog> {
                 const SizedBox(width: 8),
               ],
               const Text('Send'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AdminDepositDialog extends StatefulWidget {
+  final Future<void> Function(
+    String rawTargetAccountNumber,
+    String rawAmount,
+    String idempotencyKey,
+  )
+  onSubmit;
+
+  const _AdminDepositDialog({required this.onSubmit});
+
+  @override
+  State<_AdminDepositDialog> createState() => _AdminDepositDialogState();
+}
+
+class _AdminDepositDialogState extends State<_AdminDepositDialog> {
+  late final TextEditingController _accountNumberController;
+  late final TextEditingController _amountController;
+  late final String _idempotencyKey;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _accountNumberController = TextEditingController();
+    _amountController = TextEditingController();
+    _idempotencyKey = IdempotencyKeyGenerator.generate();
+  }
+
+  @override
+  void dispose() {
+    _accountNumberController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSubmit() async {
+    if (_isSubmitting) return;
+    setState(() {
+      _isSubmitting = true;
+    });
+    try {
+      await widget.onSubmit(
+        _accountNumberController.text,
+        _amountController.text,
+        _idempotencyKey,
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Admin Deposit', style: AppTextStyles.sectionTitle),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            TextField(
+              controller: _accountNumberController,
+              enabled: !_isSubmitting,
+              style: AppTextStyles.body,
+              decoration: const InputDecoration(
+                hintText: 'Target Account Number (NB-...)',
+                fillColor: AppColors.background,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _amountController,
+              enabled: !_isSubmitting,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              style: AppTextStyles.body,
+              decoration: const InputDecoration(
+                hintText: 'Amount (USD)',
+                fillColor: AppColors.background,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+          child: Text('Cancel', style: AppTextStyles.bodySecondary),
+        ),
+        ElevatedButton(
+          onPressed: _isSubmitting ? null : _handleSubmit,
+          style: ElevatedButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (_isSubmitting) ...<Widget>[
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.textMuted,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              const Text('Deposit'),
             ],
           ),
         ),

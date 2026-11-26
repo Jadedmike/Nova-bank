@@ -29,6 +29,7 @@ final class BankingFailureMessageMapper {
       NotFoundFailure() => 'Account not found',
       ConflictFailure(code: 'self_transfer') =>
         'Cannot transfer to the same account',
+      ConflictFailure(code: 'account_not_active') => 'Account is not active',
       ConflictFailure(code: 'idempotency_key_reused') =>
         'Duplicate request conflict. Please start a new operation.',
       ValidationFailure(field: 'amount') => 'Enter valid amount',

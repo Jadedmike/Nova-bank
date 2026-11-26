@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/domain/money.dart';
 import '../../../core/errors/banking_failure.dart';
 
 /// Maps Supabase Auth and transport exceptions to domain [BankingFailure]
@@ -92,6 +93,7 @@ final class SupabaseErrorMapper {
     Object error,
     StackTrace stackTrace, {
     String operation = 'database',
+    Money? requestedAmount,
   }) {
     if (error is TimeoutException) {
       return TimeoutFailure(
@@ -109,7 +111,12 @@ final class SupabaseErrorMapper {
     }
 
     if (error is PostgrestException) {
-      return _mapPostgrestException(error, stackTrace, operation: operation);
+      return _mapPostgrestException(
+        error,
+        stackTrace,
+        operation: operation,
+        requestedAmount: requestedAmount,
+      );
     }
 
     return UnexpectedFailure(
@@ -122,29 +129,128 @@ final class SupabaseErrorMapper {
     PostgrestException error,
     StackTrace stackTrace, {
     required String operation,
+    Money? requestedAmount,
   }) {
     final code = error.code?.trim().toUpperCase();
     final detailsText = error.details?.toString().trim().toLowerCase() ?? '';
+    final hintText = error.hint?.trim() ?? '';
 
     switch (code) {
       // PostgreSQL SQLSTATE 28000: invalid_authorization_specification (NULL auth.uid()).
       case '28000':
         return const UnauthenticatedFailure(code: 'session_expired');
 
-      // PostgreSQL SQLSTATE P0002: no_data_found (e.g. missing profile on provisioning).
+      // PostgreSQL SQLSTATE P0001: raise_exception (domain business rule, e.g. insufficient_funds).
+      case 'P0001':
+        if (detailsText.contains('insufficient_funds')) {
+          final requiredMoney =
+              requestedAmount ?? Money.fromMinorUnits(1, currencyCode: 'USD');
+          final parsedAvailable = int.tryParse(hintText);
+          final availableMoney =
+              (parsedAvailable != null &&
+                  parsedAvailable >= 0 &&
+                  parsedAvailable <= Money.maxSafeMinorUnits)
+              ? Money.fromMinorUnits(
+                  parsedAvailable,
+                  currencyCode: requiredMoney.currencyCode,
+                  fractionalDigits: requiredMoney.fractionalDigits,
+                )
+              : Money.zero(
+                  currencyCode: requiredMoney.currencyCode,
+                  fractionalDigits: requiredMoney.fractionalDigits,
+                );
+          return InsufficientFundsFailure(
+            requiredAmount: requiredMoney,
+            availableAmount: availableMoney,
+          );
+        }
+        break;
+
+      // PostgreSQL SQLSTATE P0002: no_data_found.
       case 'P0002':
+        if (detailsText.contains('recipient_account_not_found')) {
+          return const NotFoundFailure(resource: 'recipient_account');
+        }
+        if (detailsText.contains('target_account_not_found') ||
+            detailsText.contains('source_account_not_found')) {
+          return const NotFoundFailure(resource: 'account');
+        }
         return const NotFoundFailure(resource: 'profile');
 
-      // PostgreSQL SQLSTATE 22023: invalid_parameter_value (e.g. unsupported currency).
+      // PostgreSQL SQLSTATE 22003: numeric_value_out_of_range (balance_overflow).
+      case '22003':
+        if (detailsText.contains('balance_overflow')) {
+          return const ValidationFailure(field: 'amount', code: 'overflow');
+        }
+        return ValidationFailure(field: operation, code: 'out_of_range');
+
+      // PostgreSQL SQLSTATE 22023: invalid_parameter_value.
       case '22023':
+        if (detailsText.contains('invalid_amount')) {
+          return const ValidationFailure(field: 'amount', code: 'invalid');
+        }
+        if (detailsText.contains('invalid_idempotency_key')) {
+          return const ValidationFailure(
+            field: 'idempotencyKey',
+            code: 'invalid',
+          );
+        }
+        if (detailsText.contains('invalid_account_number')) {
+          return const ValidationFailure(
+            field: 'accountNumber',
+            code: 'invalid',
+          );
+        }
+        if (detailsText.contains('recipient_account_not_active')) {
+          return const ConflictFailure(
+            resource: 'recipient_account',
+            code: 'account_not_active',
+          );
+        }
+        if (detailsText.contains('account_not_active')) {
+          return const ConflictFailure(
+            resource: 'account',
+            code: 'account_not_active',
+          );
+        }
+        if (detailsText.contains('currency_mismatch')) {
+          return const ValidationFailure(
+            field: 'currencyCode',
+            code: 'mismatch',
+          );
+        }
+        if (detailsText.contains('fractional_precision_mismatch')) {
+          return const ValidationFailure(
+            field: 'fractionalDigits',
+            code: 'mismatch',
+          );
+        }
         return const ValidationFailure(field: 'currencyCode', code: 'invalid');
 
-      // PostgreSQL SQLSTATE 42501: insufficient_privilege / RLS write denial.
+      // PostgreSQL SQLSTATE 42501: insufficient_privilege / admin_required / RLS denial.
       case '42501':
+        if (detailsText.contains('admin_required')) {
+          return UnauthorizedFailure(
+            resource: operation,
+            action: 'admin_required',
+          );
+        }
         return UnauthorizedFailure(resource: operation, action: 'database');
 
-      // PostgreSQL SQLSTATE 23505: unique_violation.
+      // PostgreSQL SQLSTATE 23505: unique_violation / conflict.
       case '23505':
+        if (detailsText.contains('self_transfer')) {
+          return const ConflictFailure(
+            resource: 'transfer',
+            code: 'self_transfer',
+          );
+        }
+        if (detailsText.contains('idempotency_key_reused')) {
+          return ConflictFailure(
+            resource: operation,
+            code: 'idempotency_key_reused',
+          );
+        }
         if (detailsText.contains('primary_account_currency_conflict')) {
           return const ConflictFailure(
             resource: 'account',

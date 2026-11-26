@@ -8,8 +8,13 @@ final class TransferReceipt {
   /// Identifier of the debited sender account.
   final String senderAccountId;
 
-  /// Identifier of the credited recipient account (distinct from sender).
-  final String recipientAccountId;
+  /// Internal identifier of the credited recipient account when available
+  /// (populated in Mock Mode; `null` in Remote Mode where the server
+  /// intentionally withholds the recipient's internal UUID).
+  final String? recipientAccountId;
+
+  /// Public account number (`NB-...`) of the credited recipient account.
+  final String recipientAccountNumber;
 
   /// Identifier of the debit transaction recorded on the sender ledger.
   final String senderTransactionId;
@@ -27,6 +32,7 @@ final class TransferReceipt {
     required this.transferId,
     required this.senderAccountId,
     required this.recipientAccountId,
+    required this.recipientAccountNumber,
     required this.senderTransactionId,
     required this.recipientTransactionId,
     required this.amount,
@@ -34,12 +40,13 @@ final class TransferReceipt {
   });
 
   /// Creates a [TransferReceipt] after validating all required identifiers,
-  /// ensuring sender and recipient accounts differ, and ensuring [amount] is
-  /// strictly positive.
+  /// ensuring sender and recipient accounts differ when [recipientAccountId] is
+  /// provided, and ensuring [amount] is strictly positive.
   factory TransferReceipt({
     required String transferId,
     required String senderAccountId,
-    required String recipientAccountId,
+    String? recipientAccountId,
+    required String recipientAccountNumber,
     required String senderTransactionId,
     required String recipientTransactionId,
     required Money amount,
@@ -50,9 +57,12 @@ final class TransferReceipt {
       senderAccountId,
       'senderAccountId',
     );
-    final validRecipientAccountId = _requireNonEmpty(
-      recipientAccountId,
-      'recipientAccountId',
+    final validRecipientAccountId = recipientAccountId == null
+        ? null
+        : _requireNonEmpty(recipientAccountId, 'recipientAccountId');
+    final validRecipientAccountNumber = _requireNonEmpty(
+      recipientAccountNumber,
+      'recipientAccountNumber',
     );
     final validSenderTransactionId = _requireNonEmpty(
       senderTransactionId,
@@ -63,7 +73,8 @@ final class TransferReceipt {
       'recipientTransactionId',
     );
 
-    if (validSenderAccountId.trim() == validRecipientAccountId.trim()) {
+    if (validRecipientAccountId != null &&
+        validSenderAccountId.trim() == validRecipientAccountId.trim()) {
       throw ArgumentError(
         'senderAccountId and recipientAccountId must differ.',
       );
@@ -81,6 +92,7 @@ final class TransferReceipt {
       transferId: validTransferId,
       senderAccountId: validSenderAccountId,
       recipientAccountId: validRecipientAccountId,
+      recipientAccountNumber: validRecipientAccountNumber,
       senderTransactionId: validSenderTransactionId,
       recipientTransactionId: validRecipientTransactionId,
       amount: amount,
@@ -95,6 +107,7 @@ final class TransferReceipt {
             other.transferId == transferId &&
             other.senderAccountId == senderAccountId &&
             other.recipientAccountId == recipientAccountId &&
+            other.recipientAccountNumber == recipientAccountNumber &&
             other.senderTransactionId == senderTransactionId &&
             other.recipientTransactionId == recipientTransactionId &&
             other.amount == amount &&
@@ -106,6 +119,7 @@ final class TransferReceipt {
     transferId,
     senderAccountId,
     recipientAccountId,
+    recipientAccountNumber,
     senderTransactionId,
     recipientTransactionId,
     amount,
@@ -116,7 +130,8 @@ final class TransferReceipt {
   String toString() =>
       'TransferReceipt(transferId: $transferId, '
       'senderAccountId: $senderAccountId, '
-      'recipientAccountId: $recipientAccountId, amount: $amount, '
+      'recipientAccountId: $recipientAccountId, '
+      'recipientAccountNumber: $recipientAccountNumber, amount: $amount, '
       'createdAt: $createdAt)';
 
   static String _requireNonEmpty(String value, String name) {
