@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
 
 /// Sanitized remote user projection extracted from Supabase Auth without
@@ -99,16 +101,63 @@ class SupabaseAuthDataSource {
     await _client.auth.signOut();
   }
 
-  /// Returns the currently authenticated remote user if an active, non-expired
-  /// session exists, or `null` otherwise.
-  RemoteAuthUserData? getCurrentUser() {
-    final session = _client.auth.currentSession;
-    final user = session?.user;
-    if (session == null || user == null || session.isExpired) {
+  static const Set<String> _unrecoverableSessionErrorCodes = <String>{
+    'refresh_token_not_found',
+    'refresh_token_already_used',
+    'invalid_refresh_token',
+    'invalid_grant',
+    'session_expired',
+    'session_not_found',
+    'bad_jwt',
+  };
+
+  /// Returns the currently authenticated remote user if an active session
+  /// exists or an expired persisted session can be refreshed via Supabase
+  /// GoTrue, or `null` when unauthenticated or the session cannot be refreshed.
+  ///
+  /// Transport, network, timeout, HTTP 404/408/429/5xx, and API-key or
+  /// configuration errors propagate to the repository boundary so callers can
+  /// distinguish transient or configuration failures from an unauthenticated
+  /// state.
+  FutureOr<RemoteAuthUserData?> getCurrentUser() async {
+    final supabase.Session? session;
+    try {
+      session = await _client.auth.getSession();
+    } on supabase.AuthSessionMissingException {
+      return null;
+    } on supabase.AuthInvalidJwtException {
+      return null;
+    } on supabase.AuthApiException catch (error) {
+      if (_isUnrecoverableSessionApiError(error)) {
+        return null;
+      }
+      rethrow;
+    }
+
+    if (session == null || session.isExpired) {
       return null;
     }
 
-    return _mapUser(user);
+    return _mapUser(session.user);
+  }
+
+  static bool _isUnrecoverableSessionApiError(supabase.AuthApiException error) {
+    final code = error.code?.trim().toLowerCase();
+    if (code != null && _unrecoverableSessionErrorCodes.contains(code)) {
+      return true;
+    }
+
+    // GoTrue may return `validation_failed` when a persisted refresh token is
+    // malformed or rejected during refresh; classify it narrowly so unrelated
+    // validation or request errors still propagate.
+    if (code == 'validation_failed') {
+      final message = error.message.toLowerCase();
+      return message.contains('refresh') ||
+          message.contains('session') ||
+          message.contains('token');
+    }
+
+    return false;
   }
 
   static RemoteAuthUserData _mapUser(supabase.User user) {

@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:bank_systm/data/remote/datasources/supabase_auth_datasource.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
@@ -6,11 +10,22 @@ class _FakeGoTrueClient implements supabase.GoTrueClient {
   supabase.AuthResponse? nextSignUpResponse;
   supabase.AuthResponse? nextSignInResponse;
   Object? nextError;
+  Object? nextGetSessionError;
   supabase.Session? sessionToReturn;
+  int getSessionCalls = 0;
   int signOutCalls = 0;
 
   @override
   supabase.Session? get currentSession => sessionToReturn;
+
+  @override
+  Future<supabase.Session?> getSession() async {
+    getSessionCalls += 1;
+    if (nextGetSessionError != null) {
+      throw nextGetSessionError!;
+    }
+    return sessionToReturn;
+  }
 
   @override
   Future<supabase.AuthResponse> signUp({
@@ -251,20 +266,258 @@ void main() {
     );
 
     test(
-      'getCurrentUser returns mapped user for valid session and null for missing or expired session',
-      () {
-        expect(dataSource.getCurrentUser(), isNull);
+      'getCurrentUser delegates to auth.getSession and returns mapped user or null for missing/expired session',
+      () async {
+        expect(await dataSource.getCurrentUser(), isNull);
+        expect(fakeAuth.getSessionCalls, 1);
 
         final user = _sdkUser();
         fakeAuth.sessionToReturn = _sdkSession(user, isExpired: false);
 
-        final current = dataSource.getCurrentUser();
+        final current = await dataSource.getCurrentUser();
         expect(current, isNotNull);
         expect(current!.id, 'usr-remote-1');
         expect(current.email, 'alice@example.com');
+        expect(fakeAuth.getSessionCalls, 2);
 
         fakeAuth.sessionToReturn = _sdkSession(user, isExpired: true);
-        expect(dataSource.getCurrentUser(), isNull);
+        expect(await dataSource.getCurrentUser(), isNull);
+        expect(fakeAuth.getSessionCalls, 3);
+      },
+    );
+
+    test(
+      'getCurrentUser returns null only for explicit unrecoverable session/refresh errors and propagates 404, 408, API-key, 429, 5xx, network, and timeout errors',
+      () async {
+        for (final error in <Object>[
+          supabase.AuthSessionMissingException(),
+          supabase.AuthInvalidJwtException('Malformed JWT'),
+          const supabase.AuthApiException(
+            'Refresh token not found',
+            statusCode: '400',
+            code: 'refresh_token_not_found',
+          ),
+          const supabase.AuthApiException(
+            'Refresh token already used',
+            statusCode: '400',
+            code: 'refresh_token_already_used',
+          ),
+          const supabase.AuthApiException(
+            'Invalid refresh token',
+            statusCode: '400',
+            code: 'invalid_refresh_token',
+          ),
+          const supabase.AuthApiException(
+            'Invalid grant',
+            statusCode: '400',
+            code: 'invalid_grant',
+          ),
+          const supabase.AuthApiException(
+            'Session expired',
+            statusCode: '401',
+            code: 'session_expired',
+          ),
+          const supabase.AuthApiException(
+            'Session not found',
+            statusCode: '403',
+            code: 'session_not_found',
+          ),
+          const supabase.AuthApiException(
+            'Bad JWT',
+            statusCode: '401',
+            code: 'bad_jwt',
+          ),
+          const supabase.AuthApiException(
+            'Invalid refresh token format',
+            statusCode: '400',
+            code: 'validation_failed',
+          ),
+        ]) {
+          fakeAuth.nextGetSessionError = error;
+          expect(await dataSource.getCurrentUser(), isNull);
+        }
+
+        // Unrelated validation_failed, 404, 408, API-key/config 401/403, 429,
+        // and 5xx errors must NOT be swallowed as logged out.
+        for (final propagatingApiError in <supabase.AuthApiException>[
+          const supabase.AuthApiException(
+            'Missing required request parameter',
+            statusCode: '400',
+            code: 'validation_failed',
+          ),
+          const supabase.AuthApiException(
+            'Auth endpoint not found',
+            statusCode: '404',
+            code: 'not_found',
+          ),
+          const supabase.AuthApiException(
+            'Request timeout',
+            statusCode: '408',
+            code: 'request_timeout',
+          ),
+          const supabase.AuthApiException(
+            'Invalid API key',
+            statusCode: '401',
+            code: 'invalid_api_key',
+          ),
+          const supabase.AuthApiException(
+            'No authorization header / API key',
+            statusCode: '403',
+            code: 'no_authorization',
+          ),
+          const supabase.AuthApiException(
+            'Too many refresh requests',
+            statusCode: '429',
+            code: 'over_request_rate_limit',
+          ),
+          const supabase.AuthApiException(
+            'Internal server error',
+            statusCode: '500',
+            code: 'internal_error',
+          ),
+        ]) {
+          fakeAuth.nextGetSessionError = propagatingApiError;
+          await expectLater(
+            () => dataSource.getCurrentUser(),
+            throwsA(same(propagatingApiError)),
+          );
+        }
+
+        // Network and timeout errors must NOT be swallowed as logged out.
+        fakeAuth.nextGetSessionError = supabase.AuthRetryableFetchException(
+          message: 'Network unavailable',
+        );
+        await expectLater(
+          () => dataSource.getCurrentUser(),
+          throwsA(isA<supabase.AuthRetryableFetchException>()),
+        );
+
+        fakeAuth.nextGetSessionError = const SocketException('Offline');
+        await expectLater(
+          () => dataSource.getCurrentUser(),
+          throwsA(isA<SocketException>()),
+        );
+
+        fakeAuth.nextGetSessionError = TimeoutException('Refresh timed out');
+        await expectLater(
+          () => dataSource.getCurrentUser(),
+          throwsA(isA<TimeoutException>()),
+        );
+      },
+    );
+
+    test(
+      'M-1: real SupabaseClient refreshes an expired-but-refreshable persisted session via getCurrentUser()',
+      () async {
+        var refreshRequests = 0;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        String jwtWithExp(int expSeconds) {
+          final header = base64Url
+              .encode(utf8.encode('{"alg":"HS256","typ":"JWT"}'))
+              .replaceAll('=', '');
+          final payload = base64Url
+              .encode(
+                utf8.encode(
+                  '{"sub":"11111111-1111-4111-8111-111111111111","exp":$expSeconds}',
+                ),
+              )
+              .replaceAll('=', '');
+          return '$header.$payload.sig';
+        }
+
+        final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        final refreshedExpiresAt = nowSeconds + 3600;
+        final refreshedPayload = <String, dynamic>{
+          'access_token': jwtWithExp(refreshedExpiresAt),
+          'token_type': 'bearer',
+          'expires_in': 3600,
+          'expires_at': refreshedExpiresAt,
+          'refresh_token': 'refreshed-refresh-token',
+          'user': <String, dynamic>{
+            'id': '11111111-1111-4111-8111-111111111111',
+            'aud': 'authenticated',
+            'role': 'authenticated',
+            'email': 'alice@example.com',
+            'app_metadata': <String, dynamic>{},
+            'user_metadata': <String, dynamic>{'username': 'Alice'},
+            'created_at': '2026-11-24T12:00:00.000Z',
+          },
+        };
+
+        unawaited(
+          server.forEach((HttpRequest request) async {
+            if (request.uri.path == '/auth/v1/token' &&
+                request.uri.queryParameters['grant_type'] == 'password') {
+              // Return an already-expired session with a valid refresh token
+              // so currentSession is seeded as expired without triggering an
+              // eager refresh before getCurrentUser() is invoked.
+              request.response
+                ..statusCode = HttpStatus.ok
+                ..headers.contentType = ContentType.json
+                ..write(
+                  jsonEncode(<String, dynamic>{
+                    'access_token': jwtWithExp(nowSeconds - 600),
+                    'token_type': 'bearer',
+                    'expires_in': 3600,
+                    'expires_at': nowSeconds - 600,
+                    'refresh_token': 'valid-persisted-refresh-token',
+                    'user': <String, dynamic>{
+                      'id': '11111111-1111-4111-8111-111111111111',
+                      'aud': 'authenticated',
+                      'role': 'authenticated',
+                      'email': 'alice@example.com',
+                      'app_metadata': <String, dynamic>{},
+                      'user_metadata': <String, dynamic>{'username': 'Alice'},
+                      'created_at': '2026-11-24T12:00:00.000Z',
+                    },
+                  }),
+                );
+              await request.response.close();
+              return;
+            }
+            if (request.uri.path == '/auth/v1/token' &&
+                request.uri.queryParameters['grant_type'] == 'refresh_token') {
+              refreshRequests += 1;
+              request.response
+                ..statusCode = HttpStatus.ok
+                ..headers.contentType = ContentType.json
+                ..write(jsonEncode(refreshedPayload));
+              await request.response.close();
+              return;
+            }
+            request.response.statusCode = HttpStatus.notFound;
+            await request.response.close();
+          }),
+        );
+
+        final client = supabase.SupabaseClient(
+          'http://127.0.0.1:${server.port}',
+          'test-publishable-key',
+          authOptions: const supabase.AuthClientOptions(
+            autoRefreshToken: false,
+          ),
+        );
+        addTearDown(client.dispose);
+
+        await client.auth.signInWithPassword(
+          email: 'alice@example.com',
+          password: 'secret123',
+        );
+        expect(refreshRequests, 0);
+        expect(client.auth.currentSession, isNotNull);
+        expect(client.auth.currentSession!.isExpired, isTrue);
+
+        final realDataSource = SupabaseAuthDataSource(client: client);
+        final restored = await realDataSource.getCurrentUser();
+
+        expect(refreshRequests, 1);
+        expect(restored, isNotNull);
+        expect(restored!.id, '11111111-1111-4111-8111-111111111111');
+        expect(restored.email, 'alice@example.com');
+        expect(restored.username, 'Alice');
+        expect(client.auth.currentSession!.isExpired, isFalse);
       },
     );
 

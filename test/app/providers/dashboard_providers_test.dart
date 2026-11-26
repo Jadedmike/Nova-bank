@@ -802,5 +802,83 @@ void main() {
         expect(mockRepo.isAdminCalls, 0);
       },
     );
+
+    test(
+      'L-2: stale AdminCapabilityNotifier response completing after clear() or authSessionEpoch bump cannot restore isAdmin',
+      () async {
+        final staleAdminCompleter = Completer<Result<bool>>();
+        final nextUserCompleter = Completer<Result<bool>>();
+        var calls = 0;
+
+        final fakeAccountRepo = _FakeAccountRepository();
+        fakeAccountRepo.onIsCurrentUserAdmin = () {
+          calls += 1;
+          if (calls == 1) {
+            return staleAdminCompleter.future;
+          }
+          return nextUserCompleter.future;
+        };
+
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+            accountRepositoryProvider.overrideWithValue(fakeAccountRepo),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final sub = container.listen(
+          adminCapabilityProvider,
+          (_, _) {},
+          fireImmediately: true,
+        );
+        addTearDown(sub.close);
+
+        await _flushMicrotasks();
+        expect(calls, 1);
+        expect(container.read(adminCapabilityProvider).isLoading, isTrue);
+
+        // Explicit clear() while request is pending must fail closed and discard late Success(true).
+        container.read(adminCapabilityProvider.notifier).clear();
+        expect(container.read(adminCapabilityProvider).isAdmin, isFalse);
+        expect(container.read(adminCapabilityProvider).isLoading, isFalse);
+
+        staleAdminCompleter.complete(const Success<bool>(true));
+        await _flushMicrotasks();
+
+        expect(container.read(adminCapabilityProvider).isAdmin, isFalse);
+        expect(container.read(adminCapabilityProvider).failure, isNull);
+        expect(calls, 1);
+
+        // Now simulate a session epoch bump (e.g. admin logs out, customer logs in):
+        // start a new in-flight check, bump again before it completes, and verify stale
+        // Success(true) from the previous epoch cannot leak into the new session.
+        final secondEpochCompleter = Completer<Result<bool>>();
+        fakeAccountRepo.onIsCurrentUserAdmin = () {
+          calls += 1;
+          if (calls == 2) {
+            return nextUserCompleter.future;
+          }
+          return secondEpochCompleter.future;
+        };
+
+        container.read(authSessionEpochProvider.notifier).bump();
+        await _flushMicrotasks();
+        expect(calls, 2);
+
+        container.read(authSessionEpochProvider.notifier).bump();
+        await _flushMicrotasks();
+        expect(calls, 3);
+
+        // Resolve new session as non-admin first, then resolve stale previous-epoch call as admin.
+        secondEpochCompleter.complete(const Success<bool>(false));
+        await _flushMicrotasks();
+        expect(container.read(adminCapabilityProvider).isAdmin, isFalse);
+
+        nextUserCompleter.complete(const Success<bool>(true));
+        await _flushMicrotasks();
+        expect(container.read(adminCapabilityProvider).isAdmin, isFalse);
+      },
+    );
   });
 }

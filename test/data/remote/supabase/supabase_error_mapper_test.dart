@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:bank_systm/core/domain/money.dart';
 import 'package:bank_systm/core/errors/banking_failure.dart';
 import 'package:bank_systm/data/remote/supabase/supabase_error_mapper.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -534,6 +535,208 @@ void main() {
           ),
           const UnauthenticatedFailure(code: 'session_expired'),
         );
+      },
+    );
+
+    test(
+      'maps SQLSTATE 22003 balance_overflow and generic numeric overflow',
+      () {
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Account balance exceeds maximum supported limit',
+              code: '22003',
+              details: 'balance_overflow',
+            ),
+            trace,
+            operation: 'admin_deposit',
+          ),
+          const ValidationFailure(field: 'amount', code: 'overflow'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'bigint out of range',
+              code: '22003',
+              details: 'numeric_overflow',
+            ),
+            trace,
+            operation: 'withdraw_funds',
+          ),
+          const ValidationFailure(
+            field: 'withdraw_funds',
+            code: 'out_of_range',
+          ),
+        );
+      },
+    );
+
+    test(
+      'maps all SQLSTATE 22023 financial operation parameter validation details',
+      () {
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Amount must be positive',
+              code: '22023',
+              details: 'invalid_amount',
+            ),
+            trace,
+            operation: 'withdraw_funds',
+          ),
+          const ValidationFailure(field: 'amount', code: 'invalid'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Idempotency key must be a valid UUID',
+              code: '22023',
+              details: 'invalid_idempotency_key',
+            ),
+            trace,
+            operation: 'transfer_funds',
+          ),
+          const ValidationFailure(field: 'idempotencyKey', code: 'invalid'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Account number is invalid',
+              code: '22023',
+              details: 'invalid_account_number',
+            ),
+            trace,
+            operation: 'admin_deposit',
+          ),
+          const ValidationFailure(field: 'accountNumber', code: 'invalid'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Recipient account is not active',
+              code: '22023',
+              details: 'recipient_account_not_active',
+            ),
+            trace,
+            operation: 'transfer_funds',
+          ),
+          const ConflictFailure(
+            resource: 'recipient_account',
+            code: 'account_not_active',
+          ),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Source account is not active',
+              code: '22023',
+              details: 'account_not_active',
+            ),
+            trace,
+            operation: 'withdraw_funds',
+          ),
+          const ConflictFailure(
+            resource: 'account',
+            code: 'account_not_active',
+          ),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Currency mismatch between accounts',
+              code: '22023',
+              details: 'currency_mismatch',
+            ),
+            trace,
+            operation: 'transfer_funds',
+          ),
+          const ValidationFailure(field: 'currencyCode', code: 'mismatch'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Fractional precision mismatch',
+              code: '22023',
+              details: 'fractional_precision_mismatch',
+            ),
+            trace,
+            operation: 'transfer_funds',
+          ),
+          const ValidationFailure(field: 'fractionalDigits', code: 'mismatch'),
+        );
+      },
+    );
+
+    test(
+      'maps SQLSTATE P0001 insufficient_funds with valid, missing, empty, negative, overflow, and malformed HINT values',
+      () {
+        final requested = Money.fromMinorUnits(25000, currencyCode: 'USD');
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Insufficient funds',
+              code: 'P0001',
+              details: 'insufficient_funds',
+              hint: '12500',
+            ),
+            trace,
+            operation: 'withdraw_funds',
+            requestedAmount: requested,
+          ),
+          InsufficientFundsFailure(
+            requiredAmount: requested,
+            availableAmount: Money.fromMinorUnits(12500, currencyCode: 'USD'),
+          ),
+        );
+
+        // Missing (null), empty, malformed, negative, and out-of-range HINTs
+        // must all safely fall back to zero available balance without throwing.
+        for (final badHint in <String?>[
+          null,
+          '',
+          '   ',
+          'not-a-number',
+          '-500',
+          '9999999999999999999999',
+        ]) {
+          expect(
+            SupabaseErrorMapper.mapDatabaseError(
+              PostgrestException(
+                message: 'Insufficient funds',
+                code: 'P0001',
+                details: 'insufficient_funds',
+                hint: badHint,
+              ),
+              trace,
+              operation: 'withdraw_funds',
+              requestedAmount: requested,
+            ),
+            InsufficientFundsFailure(
+              requiredAmount: requested,
+              availableAmount: Money.zero(currencyCode: 'USD'),
+            ),
+          );
+        }
+
+        // Non-insufficient_funds P0001 must not be misclassified.
+        final otherRaise = SupabaseErrorMapper.mapDatabaseError(
+          const PostgrestException(
+            message: 'Custom raised exception',
+            code: 'P0001',
+            details: 'unexpected_domain_rule',
+          ),
+          trace,
+          operation: 'withdraw_funds',
+        );
+        expect(otherRaise, isA<UnexpectedFailure>());
       },
     );
   });

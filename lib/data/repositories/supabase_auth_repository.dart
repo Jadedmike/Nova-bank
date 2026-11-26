@@ -26,7 +26,7 @@ class SupabaseAuthRepository implements AuthRepository {
   @override
   Future<Result<User?>> getCurrentUser() async {
     try {
-      final remoteUser = _dataSource.getCurrentUser();
+      final remoteUser = await _dataSource.getCurrentUser();
       if (remoteUser == null) {
         return const Success<User?>(null);
       }
