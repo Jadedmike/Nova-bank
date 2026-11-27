@@ -21,8 +21,10 @@ import 'package:bank_systm/presentation/screens/auth/login_screen.dart';
 import 'package:bank_systm/presentation/screens/home/activity_tab_view.dart';
 import 'package:bank_systm/presentation/screens/home/dashboard_screen.dart';
 import 'package:bank_systm/presentation/utils/banking_failure_message_mapper.dart';
+import 'package:bank_systm/presentation/utils/clipboard_helper.dart';
 import 'package:bank_systm/presentation/widgets/action_tile_button.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -980,6 +982,110 @@ void main() {
         await tester.tap(find.text('Send'));
         await tester.pumpAndSettle();
         expect(find.text('USD 350.00'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Copy Account Number copies public NB-... number (never internal UUID) from Dashboard and Account tabs, handles clipboard errors, ignores blank values, and fits 320px / 2.0x',
+      (tester) async {
+        final copiedTexts = <String>[];
+        var shouldFailClipboard = false;
+
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+              if (call.method == 'Clipboard.setData') {
+                if (shouldFailClipboard) {
+                  throw PlatformException(
+                    code: 'clipboard_error',
+                    message: 'Clipboard unavailable',
+                  );
+                }
+                final args = call.arguments as Map<dynamic, dynamic>;
+                copiedTexts.add(args['text'] as String);
+                return null;
+              }
+              return null;
+            });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null);
+        });
+
+        final account = _remoteAccount(
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          accountNumber: 'NB-778899',
+          minorUnits: 50000,
+        );
+        final accountRepo = _RemoteStubAccountRepository()
+          ..onGetCurrentAccount = () async => Success<BankAccount?>(account);
+        final txRepo = _RemoteStubTransactionRepository();
+
+        tester.view.physicalSize = const Size(320, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 800),
+              textScaler: TextScaler.linear(2.0),
+            ),
+            child: _buildRemoteDashboard(
+              accountRepo: accountRepo,
+              txRepo: txRepo,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // 1. Copy from Home Dashboard BalanceHeroCard.
+        await tester.tap(
+          find
+              .descendant(
+                of: find.byType(DashboardScreen),
+                matching: find.byTooltip('Copy account number'),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+
+        expect(copiedTexts, equals(<String>['NB-778899']));
+        expect(
+          copiedTexts.single,
+          isNot(contains('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')),
+        );
+        expect(find.text('Account number copied'), findsOneWidget);
+
+        // 2. Switch to Account tab and copy from Account ID detail row.
+        await tester.tap(find.text('Account'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byTooltip('Copy account number').last);
+        await tester.pumpAndSettle();
+
+        expect(copiedTexts, equals(<String>['NB-778899', 'NB-778899']));
+        expect(find.text('Account number copied'), findsOneWidget);
+
+        // 3. Clipboard failure must NOT show success SnackBar.
+        shouldFailClipboard = true;
+        await tester.tap(find.byTooltip('Copy account number').last);
+        await tester.pumpAndSettle();
+
+        expect(copiedTexts, hasLength(2));
+        expect(find.text('Unable to copy account number'), findsOneWidget);
+        expect(find.text('Account number copied'), findsNothing);
+
+        // 4. Empty / whitespace-only values must not invoke Clipboard.setData.
+        shouldFailClipboard = false;
+        final element = tester.element(find.byType(DashboardScreen));
+        expect(await copyAccountNumberToClipboard(element, ''), isFalse);
+        expect(await copyAccountNumberToClipboard(element, '   \t '), isFalse);
+        expect(copiedTexts, hasLength(2));
       },
     );
   });

@@ -18,6 +18,7 @@ class AccountTabView extends StatelessWidget {
   final VoidCallback onLogout;
   final VoidCallback? onRetry;
   final VoidCallback? onProvisionAccount;
+  final VoidCallback? onCopyAccountNumber;
 
   const AccountTabView({
     super.key,
@@ -29,6 +30,7 @@ class AccountTabView extends StatelessWidget {
     required this.onLogout,
     this.onRetry,
     this.onProvisionAccount,
+    this.onCopyAccountNumber,
   });
 
   String _formatStatus(BankAccountStatus status) {
@@ -39,11 +41,17 @@ class AccountTabView extends StatelessWidget {
     };
   }
 
-  Widget _buildDetailRow({required String label, required String value}) {
+  Widget _buildDetailRow({
+    required String label,
+    required String value,
+    Widget? trailing,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: trailing != null
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
         children: <Widget>[
           Expanded(
             flex: 2,
@@ -58,6 +66,7 @@ class AccountTabView extends StatelessWidget {
               textAlign: TextAlign.end,
             ),
           ),
+          if (trailing != null) ...<Widget>[const SizedBox(width: 4), trailing],
         ],
       ),
     );
@@ -235,6 +244,27 @@ class AccountTabView extends StatelessWidget {
                           _buildDetailRow(
                             label: 'Account ID',
                             value: currentAccount.accountNumber,
+                            trailing:
+                                currentAccount.accountNumber
+                                        .trim()
+                                        .isNotEmpty &&
+                                    onCopyAccountNumber != null
+                                ? IconButton(
+                                    onPressed: onCopyAccountNumber,
+                                    tooltip: 'Copy account number',
+                                    icon: const Icon(
+                                      Icons.copy_rounded,
+                                      size: 18,
+                                      color: AppColors.primary,
+                                    ),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 44,
+                                      minHeight: 44,
+                                    ),
+                                    padding: EdgeInsets.zero,
+                                    visualDensity: VisualDensity.compact,
+                                  )
+                                : null,
                           ),
                           const Divider(color: AppColors.divider),
                           _buildDetailRow(

@@ -30,6 +30,9 @@ class BalanceHeroCard extends StatelessWidget {
   /// Optional callback to explicitly provision a primary account when absent.
   final VoidCallback? onProvisionAccount;
 
+  /// Optional callback invoked when the user taps the copy account number button.
+  final VoidCallback? onCopyAccountNumber;
+
   const BalanceHeroCard({
     super.key,
     this.account,
@@ -39,6 +42,7 @@ class BalanceHeroCard extends StatelessWidget {
     this.errorMessage,
     this.onRetry,
     this.onProvisionAccount,
+    this.onCopyAccountNumber,
   });
 
   String _formatStatus(BankAccountStatus status) {
@@ -149,6 +153,25 @@ class BalanceHeroCard extends StatelessWidget {
                     softWrap: true,
                   ),
                 ),
+                if (loadedAccount.accountNumber.trim().isNotEmpty &&
+                    onCopyAccountNumber != null) ...<Widget>[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    onPressed: onCopyAccountNumber,
+                    tooltip: 'Copy account number',
+                    icon: const Icon(
+                      Icons.copy_rounded,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
               ],
             ),
           ] else if (hasNoAccount) ...<Widget>[

@@ -370,5 +370,80 @@ void main() {
         expect(find.text('Account unavailable'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'AccountTabView shows copy button on Account ID row only, invokes callback once, hides when account missing, and stays overflow-free at 320px / 2.0x',
+      (tester) async {
+        final account = BankAccount(
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          ownerUserId: 'usr-1',
+          accountNumber: 'NB-300001',
+          balance: Money.fromMinorUnits(125000, currencyCode: 'USD'),
+        );
+        var copyCalls = 0;
+
+        tester.view.physicalSize = const Size(320, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          _wrap(
+            textScale: 2.0,
+            child: AccountTabView(
+              account: account,
+              isLoading: false,
+              errorMessage: null,
+              onLogout: () {},
+              onCopyAccountNumber: () => copyCalls += 1,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Account ID'), findsOneWidget);
+        expect(find.text('NB-300001'), findsOneWidget);
+        expect(find.text('Status'), findsOneWidget);
+        expect(find.text('Owner ID'), findsOneWidget);
+        expect(find.text('Currency'), findsOneWidget);
+        expect(find.text('Current Balance'), findsOneWidget);
+        expect(find.byIcon(Icons.copy_rounded), findsOneWidget);
+        expect(find.byTooltip('Copy account number'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byTooltip('Copy account number'));
+        await tester.pump();
+        expect(copyCalls, 1);
+
+        // Absent when loading or account is null.
+        await tester.pumpWidget(
+          _wrap(
+            child: AccountTabView(
+              account: null,
+              isLoading: true,
+              errorMessage: null,
+              onLogout: () {},
+              onCopyAccountNumber: () => copyCalls += 1,
+            ),
+          ),
+        );
+        expect(find.byIcon(Icons.copy_rounded), findsNothing);
+
+        await tester.pumpWidget(
+          _wrap(
+            child: AccountTabView(
+              account: null,
+              isLoading: false,
+              errorMessage: 'Account unavailable',
+              onLogout: () {},
+              onCopyAccountNumber: () => copyCalls += 1,
+            ),
+          ),
+        );
+        expect(find.byIcon(Icons.copy_rounded), findsNothing);
+      },
+    );
   });
 }

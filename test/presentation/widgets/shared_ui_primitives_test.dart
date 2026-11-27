@@ -111,6 +111,70 @@ void main() {
     });
 
     testWidgets(
+      'shows copy account number button when loaded with callback, hides when unavailable, and stays overflow-free at 320px / 2.0x',
+      (tester) async {
+        final account = BankAccount(
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          ownerUserId: 'usr-1',
+          accountNumber: 'NB-200001',
+          balance: Money.fromMinorUnits(500000, currencyCode: 'USD'),
+        );
+        var copyCalls = 0;
+
+        await tester.pumpWidget(
+          _wrap(
+            width: 320,
+            textScale: 2.0,
+            child: BalanceHeroCard(
+              account: account,
+              onCopyAccountNumber: () => copyCalls += 1,
+            ),
+          ),
+        );
+
+        expect(find.text('Account ID: NB-200001'), findsOneWidget);
+        expect(find.byIcon(Icons.copy_rounded), findsOneWidget);
+        expect(find.byTooltip('Copy account number'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byTooltip('Copy account number'));
+        await tester.pump();
+        expect(copyCalls, 1);
+
+        // Absent when loading, empty, or error (no account loaded).
+        await tester.pumpWidget(
+          _wrap(
+            child: BalanceHeroCard(
+              isLoading: true,
+              onCopyAccountNumber: () => copyCalls += 1,
+            ),
+          ),
+        );
+        expect(find.byIcon(Icons.copy_rounded), findsNothing);
+
+        await tester.pumpWidget(
+          _wrap(
+            child: BalanceHeroCard(
+              hasNoAccount: true,
+              onCopyAccountNumber: () => copyCalls += 1,
+            ),
+          ),
+        );
+        expect(find.byIcon(Icons.copy_rounded), findsNothing);
+
+        await tester.pumpWidget(
+          _wrap(
+            child: BalanceHeroCard(
+              errorMessage: 'Account unavailable',
+              onCopyAccountNumber: () => copyCalls += 1,
+            ),
+          ),
+        );
+        expect(find.byIcon(Icons.copy_rounded), findsNothing);
+      },
+    );
+
+    testWidgets(
       'uses GlassContainer with single BackdropFilter when enabled and 0 when disabled',
       (tester) async {
         final account = BankAccount(

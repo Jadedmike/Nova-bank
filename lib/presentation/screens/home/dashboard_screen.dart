@@ -15,6 +15,7 @@ import '../../../core/theme/app_glass_theme.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/idempotency_key_generator.dart';
 import '../../utils/banking_failure_message_mapper.dart';
+import '../../utils/clipboard_helper.dart';
 import '../../widgets/action_tile_button.dart';
 import '../../widgets/ambient_background.dart';
 import '../../widgets/balance_hero_card.dart';
@@ -307,6 +308,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _copyAccountNumber(String accountNumber) async {
+    await copyAccountNumberToClipboard(context, accountNumber);
+  }
+
   Widget _buildHeader({required String title, required String subtitle}) {
     final glassTheme =
         Theme.of(context).extension<AppGlassTheme>() ?? AppGlassTheme.standard;
@@ -518,6 +523,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                 .provisionPrimaryAccount();
                           }
                         : null,
+                    onCopyAccountNumber: currentAccount != null
+                        ? () => _copyAccountNumber(currentAccount.accountNumber)
+                        : null,
                   ),
                   const SizedBox(height: 24),
                   Row(
@@ -695,6 +703,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           .read(accountDashboardProvider.notifier)
                           .provisionPrimaryAccount();
                     }
+                  : null,
+              onCopyAccountNumber: accountState.account != null
+                  ? () =>
+                        _copyAccountNumber(accountState.account!.accountNumber)
                   : null,
               onLogout: _logout,
             ),
