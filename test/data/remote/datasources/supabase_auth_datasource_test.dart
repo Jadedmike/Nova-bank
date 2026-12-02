@@ -14,6 +14,12 @@ class _FakeGoTrueClient implements supabase.GoTrueClient {
   supabase.Session? sessionToReturn;
   int getSessionCalls = 0;
   int signOutCalls = 0;
+  final StreamController<supabase.AuthState> authStateController =
+      StreamController<supabase.AuthState>.broadcast();
+
+  @override
+  Stream<supabase.AuthState> get onAuthStateChange =>
+      authStateController.stream;
 
   @override
   supabase.Session? get currentSession => sessionToReturn;
@@ -561,5 +567,77 @@ void main() {
         throwsA(isA<supabase.AuthApiException>()),
       );
     });
+
+    test(
+      'authStateChanges maps Supabase AuthChangeEvents to sanitized RemoteAuthSessionEvents and absorbs stream errors',
+      () async {
+        final activeUser = _sdkUser();
+        final activeSession = _sdkSession(activeUser);
+        final expiredSession = _sdkSession(activeUser, isExpired: true);
+        final emitted = <RemoteAuthSessionEvent>[];
+
+        final sub = dataSource.authStateChanges.listen(emitted.add);
+        addTearDown(() async {
+          await sub.cancel();
+          await fakeAuth.authStateController.close();
+        });
+
+        fakeAuth.authStateController.add(
+          supabase.AuthState(supabase.AuthChangeEvent.initialSession, null),
+        );
+        fakeAuth.authStateController.add(
+          supabase.AuthState(supabase.AuthChangeEvent.signedIn, activeSession),
+        );
+        fakeAuth.authStateController.add(
+          supabase.AuthState(supabase.AuthChangeEvent.signedIn, expiredSession),
+        );
+        fakeAuth.authStateController.add(
+          supabase.AuthState(
+            supabase.AuthChangeEvent.tokenRefreshed,
+            activeSession,
+          ),
+        );
+        fakeAuth.authStateController.add(
+          supabase.AuthState(
+            supabase.AuthChangeEvent.tokenRefreshed,
+            expiredSession,
+          ),
+        );
+        fakeAuth.authStateController.add(
+          supabase.AuthState(
+            supabase.AuthChangeEvent.passwordRecovery,
+            activeSession,
+          ),
+        );
+        fakeAuth.authStateController.add(
+          supabase.AuthState(
+            supabase.AuthChangeEvent.userUpdated,
+            activeSession,
+          ),
+        );
+        fakeAuth.authStateController.addError(
+          const supabase.AuthApiException(
+            'transient refresh failure',
+            code: 'network_failure',
+          ),
+        );
+        fakeAuth.authStateController.add(
+          const supabase.AuthState(supabase.AuthChangeEvent.signedOut, null),
+        );
+
+        await pumpEventQueue();
+
+        expect(emitted, <RemoteAuthSessionEvent>[
+          RemoteAuthSessionEvent.initialSession,
+          RemoteAuthSessionEvent.signedIn,
+          RemoteAuthSessionEvent.other,
+          RemoteAuthSessionEvent.tokenRefreshed,
+          RemoteAuthSessionEvent.signedOut,
+          RemoteAuthSessionEvent.other,
+          RemoteAuthSessionEvent.other,
+          RemoteAuthSessionEvent.signedOut,
+        ]);
+      },
+    );
   });
 }

@@ -264,19 +264,25 @@ void main() {
       },
     );
 
-    test('propagates Dart Error instances instead of swallowing them as authentication failures', () async {
-      fakeDataSource.nextError = StateError('Unexpected programming bug');
+    test(
+      'propagates Dart Error instances instead of swallowing them as authentication failures',
+      () async {
+        fakeDataSource.nextError = StateError('Unexpected programming bug');
 
-      await expectLater(
-        repository.login(email: 'alice@example.com', password: 'secret123'),
-        throwsStateError,
-      );
-      await expectLater(
-        repository.register(email: 'alice@example.com', password: 'secret123'),
-        throwsStateError,
-      );
-      await expectLater(repository.getCurrentUser(), throwsStateError);
-      await expectLater(repository.logout(), throwsStateError);
-    });
+        await expectLater(
+          repository.login(email: 'alice@example.com', password: 'secret123'),
+          throwsStateError,
+        );
+        await expectLater(
+          repository.register(
+            email: 'alice@example.com',
+            password: 'secret123',
+          ),
+          throwsStateError,
+        );
+        await expectLater(repository.getCurrentUser(), throwsStateError);
+        await expectLater(repository.logout(), throwsStateError);
+      },
+    );
   });
 }

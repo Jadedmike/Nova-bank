@@ -17,6 +17,17 @@ sealed class RemoteSignUpOutcome {
   const RemoteSignUpOutcome();
 }
 
+/// Sanitized authentication lifecycle events emitted by Supabase Auth.
+///
+/// Never exposes SDK [supabase.AuthState], [supabase.Session], or tokens.
+enum RemoteAuthSessionEvent {
+  initialSession,
+  signedIn,
+  signedOut,
+  tokenRefreshed,
+  other,
+}
+
 /// Remote sign-up succeeded and produced an active authenticated session.
 final class RemoteSignUpAuthenticated extends RemoteSignUpOutcome {
   final RemoteAuthUserData user;
@@ -191,5 +202,44 @@ class SupabaseAuthDataSource {
       return null;
     }
     return trimmed;
+  }
+}
+
+/// Exposes sanitized GoTrue auth lifecycle events on [SupabaseAuthDataSource]
+/// without altering the class interface implemented by existing repository test stubs.
+extension SupabaseAuthSessionStream on SupabaseAuthDataSource {
+  /// Stream of sanitized authentication lifecycle events from Supabase GoTrue.
+  ///
+  /// Absorbs background stream errors so they do not surface as unhandled zone
+  /// exceptions (unrecoverable revocations emit
+  /// [supabase.AuthChangeEvent.signedOut]).
+  Stream<RemoteAuthSessionEvent> get authStateChanges {
+    return _client.auth.onAuthStateChange
+        .handleError((Object _, StackTrace _) {})
+        .map(_mapAuthStateEvent);
+  }
+
+  static RemoteAuthSessionEvent _mapAuthStateEvent(supabase.AuthState state) {
+    final hasActiveSession = state.session != null && !state.session!.isExpired;
+    switch (state.event) {
+      case supabase.AuthChangeEvent.initialSession:
+        return RemoteAuthSessionEvent.initialSession;
+      case supabase.AuthChangeEvent.signedIn:
+        return hasActiveSession
+            ? RemoteAuthSessionEvent.signedIn
+            : RemoteAuthSessionEvent.other;
+      case supabase.AuthChangeEvent.signedOut:
+        return RemoteAuthSessionEvent.signedOut;
+      case supabase.AuthChangeEvent.tokenRefreshed:
+        return hasActiveSession
+            ? RemoteAuthSessionEvent.tokenRefreshed
+            : RemoteAuthSessionEvent.signedOut;
+      case supabase.AuthChangeEvent.passwordRecovery:
+      case supabase.AuthChangeEvent.userUpdated:
+      case supabase.AuthChangeEvent.mfaChallengeVerified:
+      // ignore: deprecated_member_use
+      case supabase.AuthChangeEvent.userDeleted:
+        return RemoteAuthSessionEvent.other;
+    }
   }
 }
