@@ -42,30 +42,29 @@ void main() {
 
       expect(describe(const Success<String>('NB-123456')), 'ok:NB-123456');
       expect(
-        describe(
-          const Failure<String>(UnauthenticatedFailure()),
-        ),
+        describe(const Failure<String>(UnauthenticatedFailure())),
         'err:UnauthenticatedFailure',
       );
     });
 
-    test('supports Result<void> for operations without return data such as logout', () {
-      Future<Result<void>> simulateLogout({required bool shouldFail}) async {
-        if (shouldFail) {
-          return const Failure<void>(
-            StorageFailure(operation: 'clear_session'),
-          );
+    test(
+      'supports Result<void> for operations without return data such as logout',
+      () {
+        Future<Result<void>> simulateLogout({required bool shouldFail}) async {
+          if (shouldFail) {
+            return const Failure<void>(
+              StorageFailure(operation: 'clear_session'),
+            );
+          }
+          return Result.voidSuccess;
         }
-        return Result.voidSuccess;
-      }
 
-      expect(const Success<void>(null), equals(Result.voidSuccess));
-      expect(Result.voidSuccess.isSuccess, isTrue);
-      expect(Result.voidSuccess.isFailure, isFalse);
-      expect(Result.voidSuccess.failureOrNull, isNull);
+        expect(const Success<void>(null), equals(Result.voidSuccess));
+        expect(Result.voidSuccess.isSuccess, isTrue);
+        expect(Result.voidSuccess.isFailure, isFalse);
+        expect(Result.voidSuccess.failureOrNull, isNull);
 
-      expect(
-        () async {
+        expect(() async {
           final ok = await simulateLogout(shouldFail: false);
           final outcome = switch (ok) {
             Success<void>() => 'logged_out',
@@ -82,9 +81,8 @@ void main() {
             failedOutcome,
             const StorageFailure(operation: 'clear_session'),
           );
-        }(),
-        completes,
-      );
-    });
+        }(), completes);
+      },
+    );
   });
 }
