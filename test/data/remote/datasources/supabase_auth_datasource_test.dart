@@ -73,6 +73,9 @@ class _FakeGoTrueClient implements supabase.GoTrueClient {
   }
 
   @override
+  Future<void> dispose() => authStateController.close();
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -127,6 +130,10 @@ void main() {
   setUp(() {
     fakeAuth = _FakeGoTrueClient();
     dataSource = SupabaseAuthDataSource(client: _FakeSupabaseClient(fakeAuth));
+  });
+
+  tearDown(() async {
+    await fakeAuth.dispose();
   });
 
   group('SupabaseAuthDataSource', () {
