@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Explicit backend execution mode for Nova Bank.
 enum BackendMode {
   /// Local Hive-backed simulation using [MockBankingApi].
@@ -27,20 +29,47 @@ final class AppBackendConfig {
 
   /// Resolves [AppBackendConfig] from `--dart-define=NOVA_BANK_BACKEND=...`.
   ///
-  /// Defaults to [BackendMode.mock] when unset; throws an [ArgumentError] if
-  /// an unrecognized value is supplied instead of silently falling back.
-  factory AppBackendConfig.fromEnvironment({String? rawMode}) {
-    final value =
-        (rawMode ??
-                const String.fromEnvironment(
-                  backendModeEnvKey,
-                  defaultValue: 'mock',
-                ))
-            .trim()
-            .toLowerCase();
+  /// In Debug and Profile builds (`isReleaseMode == false`), defaults to
+  /// [BackendMode.mock] when unset and accepts `mock` or `remote`.
+  ///
+  /// In Release builds (`isReleaseMode == true`, defaulting to [kReleaseMode]),
+  /// never silently falls back to [BackendMode.mock]: requires an explicit
+  /// `remote` value and rejects missing, `mock`, or unrecognized values.
+  factory AppBackendConfig.fromEnvironment({
+    String? rawMode,
+    bool isReleaseMode = kReleaseMode,
+  }) {
+    final value = (rawMode ?? const String.fromEnvironment(backendModeEnvKey))
+        .trim()
+        .toLowerCase();
+
+    if (isReleaseMode) {
+      if (value.isEmpty) {
+        throw ArgumentError.value(
+          '',
+          backendModeEnvKey,
+          'Release builds require explicit $backendModeEnvKey=remote.',
+        );
+      }
+      if (value == 'mock') {
+        throw ArgumentError.value(
+          value,
+          backendModeEnvKey,
+          'Release builds cannot use BackendMode.mock.',
+        );
+      }
+      if (value == 'remote') {
+        return AppBackendConfig.remote;
+      }
+      throw ArgumentError.value(
+        value,
+        backendModeEnvKey,
+        'Unsupported backend mode "$value". Release builds require "remote".',
+      );
+    }
 
     return switch (value) {
-      'mock' => AppBackendConfig.mock,
+      '' || 'mock' => AppBackendConfig.mock,
       'remote' => AppBackendConfig.remote,
       _ => throw ArgumentError.value(
         value,

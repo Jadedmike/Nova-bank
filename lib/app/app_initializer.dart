@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -56,14 +57,21 @@ class AppInitializer {
     bool initFlutterHive = true,
     SupabaseConfig? supabaseConfig,
     SupabaseInitializerFn? supabaseInitializer,
+    bool isReleaseMode = kReleaseMode,
   }) async {
     switch (config.mode) {
       case BackendMode.mock:
+        if (isReleaseMode) {
+          throw StateError(
+            'BackendMode.mock is not permitted in release builds.',
+          );
+        }
         final api = await init(initFlutterHive: initFlutterHive);
         return AppInitializationResult.mock(api);
       case BackendMode.remote:
         final resolvedConfig =
-            supabaseConfig ?? SupabaseConfig.fromEnvironment();
+            supabaseConfig ??
+            SupabaseConfig.fromEnvironment(requireHttps: isReleaseMode);
         final client =
             await (supabaseInitializer ?? _defaultSupabaseInitialize)(
               resolvedConfig,
