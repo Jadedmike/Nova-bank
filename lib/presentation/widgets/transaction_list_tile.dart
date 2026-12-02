@@ -4,6 +4,7 @@ import '../../core/domain/entities/bank_transaction.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_glass_theme.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../l10n/l10n.dart';
 
 /// Displays an immutable [BankTransaction] ledger entry with direction-aware
 /// semantic styling, deterministic timestamp formatting, and safe text wrapping.
@@ -20,24 +21,44 @@ class TransactionListTile extends StatelessWidget {
       transaction.type == BankTransactionType.deposit ||
       transaction.type == BankTransactionType.transferCredit;
 
-  String get _title {
+  String _title(AppLocalizations l10n) {
     switch (transaction.type) {
       case BankTransactionType.deposit:
-        return 'Deposit';
+        return l10n.deposit;
       case BankTransactionType.withdrawal:
-        return 'Withdraw';
+        return l10n.withdraw;
       case BankTransactionType.transferDebit:
-        final desc = transaction.description;
-        if (desc != null && desc.startsWith('Transfer to ')) {
-          return 'Transfer → ${desc.substring('Transfer to '.length)}';
-        }
-        return 'Transfer';
       case BankTransactionType.transferCredit:
-        final desc = transaction.description;
-        if (desc != null && desc.startsWith('Transfer from ')) {
-          return 'Transfer ← ${desc.substring('Transfer from '.length)}';
-        }
-        return 'Transfer';
+        return l10n.transfer;
+    }
+  }
+
+  static String? _extractCounterparty(String raw, String prefix) {
+    if (!raw.startsWith(prefix)) {
+      return null;
+    }
+    final rest = raw.substring(prefix.length).trimLeft();
+    if (rest.isEmpty) {
+      return null;
+    }
+    return rest.split(RegExp(r'\s+')).first;
+  }
+
+  String? _counterpartyLine(AppLocalizations l10n) {
+    final desc = transaction.description?.trim();
+    if (desc == null || desc.isEmpty) {
+      return null;
+    }
+    switch (transaction.type) {
+      case BankTransactionType.transferDebit:
+        final recipient = _extractCounterparty(desc, 'Transfer to ');
+        return recipient == null ? null : l10n.transferTo(recipient);
+      case BankTransactionType.transferCredit:
+        final sender = _extractCounterparty(desc, 'Transfer from ');
+        return sender == null ? null : l10n.transferFrom(sender);
+      case BankTransactionType.deposit:
+      case BankTransactionType.withdrawal:
+        return null;
     }
   }
 
@@ -72,11 +93,13 @@ class TransactionListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final glassTheme =
         Theme.of(context).extension<AppGlassTheme>() ?? AppGlassTheme.standard;
     final accentColor = _isIncoming ? AppColors.success : AppColors.danger;
     final formattedAmount =
         '${_isIncoming ? '+' : '-'}${transaction.amount.toString()}';
+    final counterpartyLine = _counterpartyLine(l10n);
     final subtitleDescription = _resolveSubtitleDescription(
       transaction.description,
     );
@@ -103,7 +126,7 @@ class TransactionListTile extends StatelessWidget {
               border: Border.all(color: glassTheme.glassBorder),
             ),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Container(
                   padding: const EdgeInsets.all(10),
@@ -124,12 +147,90 @@ class TransactionListTile extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
-                        _title,
-                        style: AppTextStyles.cardTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final title = Text(
+                            _title(l10n),
+                            style: AppTextStyles.cardTitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          );
+                          final amountStyle = AppTextStyles.cardTitle.copyWith(
+                            color: accentColor,
+                            fontFeatures: const <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
+                          );
+
+                          // Keep the amount on the title row only when it
+                          // fits on a single line next to a readable title;
+                          // otherwise stack it underneath at full width so
+                          // neither value is squeezed or truncated.
+                          final amountPainter = TextPainter(
+                            text: TextSpan(
+                              text: formattedAmount,
+                              style: amountStyle,
+                            ),
+                            textDirection: TextDirection.ltr,
+                            textScaler: MediaQuery.textScalerOf(context),
+                            maxLines: 1,
+                          )..layout();
+                          final amountWidth = amountPainter.width;
+                          amountPainter.dispose();
+                          final fitsInline =
+                              amountWidth <= constraints.maxWidth * 0.6;
+
+                          final amount = Text(
+                            formattedAmount,
+                            key: const ValueKey<String>('transactionAmount'),
+                            textDirection: TextDirection.ltr,
+                            textAlign: TextAlign.end,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: amountStyle,
+                          );
+
+                          if (fitsInline) {
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: <Widget>[
+                                Expanded(child: title),
+                                const SizedBox(width: 8),
+                                amount,
+                              ],
+                            );
+                          }
+
+                          // Stacked: the amount gets the full row width and is
+                          // scaled down only if it still cannot fit, so the
+                          // monetary value is never truncated.
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              title,
+                              const SizedBox(height: 2),
+                              Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: amount,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
+                      if (counterpartyLine != null) ...<Widget>[
+                        const SizedBox(height: 2),
+                        Text(
+                          counterpartyLine,
+                          style: AppTextStyles.bodySecondary,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                       if (subtitleDescription != null) ...<Widget>[
                         const SizedBox(height: 2),
                         Text(
@@ -142,26 +243,10 @@ class TransactionListTile extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         formatTimestamp(transaction.createdAt),
+                        textDirection: TextDirection.ltr,
                         style: AppTextStyles.caption,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Text(
-                    formattedAmount,
-                    textAlign: TextAlign.end,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.cardTitle.copyWith(
-                      color: accentColor,
-                      fontFeatures: const <FontFeature>[
-                        FontFeature.tabularFigures(),
-                      ],
-                    ),
                   ),
                 ),
               ],

@@ -4,6 +4,7 @@ import '../../core/domain/entities/bank_account.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_glass_theme.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../l10n/l10n.dart';
 import 'glass_container.dart';
 
 /// Displays the authenticated user's primary [BankAccount] balance and
@@ -45,16 +46,17 @@ class BalanceHeroCard extends StatelessWidget {
     this.onCopyAccountNumber,
   });
 
-  String _formatStatus(BankAccountStatus status) {
+  String _formatStatus(AppLocalizations l10n, BankAccountStatus status) {
     return switch (status) {
-      BankAccountStatus.active => 'Active',
-      BankAccountStatus.frozen => 'Frozen',
-      BankAccountStatus.closed => 'Closed',
+      BankAccountStatus.active => l10n.accountStatusActive,
+      BankAccountStatus.frozen => l10n.accountStatusFrozen,
+      BankAccountStatus.closed => l10n.accountStatusClosed,
     };
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final loadedAccount = account;
     final glassTheme =
         Theme.of(context).extension<AppGlassTheme>() ?? AppGlassTheme.standard;
@@ -79,7 +81,7 @@ class BalanceHeroCard extends StatelessWidget {
             children: <Widget>[
               Expanded(
                 child: Text(
-                  'Current Balance',
+                  l10n.currentBalance,
                   style: AppTextStyles.bodySecondary,
                 ),
               ),
@@ -97,7 +99,7 @@ class BalanceHeroCard extends StatelessWidget {
                       border: Border.all(color: AppColors.danger),
                     ),
                     child: Text(
-                      _formatStatus(loadedAccount.status),
+                      _formatStatus(l10n, loadedAccount.status),
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.danger,
                         fontWeight: FontWeight.w600,
@@ -128,10 +130,11 @@ class BalanceHeroCard extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           if (isLoading)
-            Text('Loading...', style: AppTextStyles.balance)
+            Text(l10n.loading, style: AppTextStyles.balance)
           else if (loadedAccount != null) ...<Widget>[
             Text(
               loadedAccount.balance.toString(),
+              textDirection: TextDirection.ltr,
               style: AppTextStyles.balance,
               softWrap: true,
             ),
@@ -148,7 +151,7 @@ class BalanceHeroCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Account ID: ${loadedAccount.accountNumber}',
+                    l10n.accountIdLabel(loadedAccount.accountNumber),
                     style: AppTextStyles.accountId,
                     softWrap: true,
                   ),
@@ -158,7 +161,7 @@ class BalanceHeroCard extends StatelessWidget {
                   const SizedBox(width: 4),
                   IconButton(
                     onPressed: onCopyAccountNumber,
-                    tooltip: 'Copy account number',
+                    tooltip: l10n.copyAccountNumber,
                     icon: const Icon(
                       Icons.copy_rounded,
                       size: 18,
@@ -186,7 +189,7 @@ class BalanceHeroCard extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'No bank account found yet.',
+                    l10n.noBankAccountYet,
                     style: AppTextStyles.bodySecondary.copyWith(
                       color: AppColors.textPrimary,
                     ),
@@ -217,7 +220,7 @@ class BalanceHeroCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                     ],
-                    const Text('Create Primary Account'),
+                    Text(l10n.createPrimaryAccount),
                   ],
                 ),
               ),
@@ -234,7 +237,7 @@ class BalanceHeroCard extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    errorMessage ?? 'Account unavailable',
+                    errorMessage ?? l10n.accountUnavailable,
                     style: AppTextStyles.bodySecondary.copyWith(
                       color: AppColors.textPrimary,
                     ),
@@ -248,7 +251,7 @@ class BalanceHeroCard extends StatelessWidget {
               TextButton.icon(
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: const Text('Retry'),
+                label: Text(l10n.retry),
               ),
             ],
           ],

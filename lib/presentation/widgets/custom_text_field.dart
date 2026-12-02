@@ -13,8 +13,11 @@ class CustomTextField extends StatelessWidget {
   final Widget? prefixIcon;
   final Widget? suffixIcon;
   final TextInputAction? textInputAction;
+  final TextInputType? keyboardType;
   final Iterable<String>? autofillHints;
+  final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
+  final String? errorText;
   final Color? fillColor;
 
   const CustomTextField({
@@ -26,8 +29,11 @@ class CustomTextField extends StatelessWidget {
     this.prefixIcon,
     this.suffixIcon,
     this.textInputAction,
+    this.keyboardType,
     this.autofillHints,
+    this.onChanged,
     this.onSubmitted,
+    this.errorText,
     this.fillColor,
   });
 
@@ -38,11 +44,14 @@ class CustomTextField extends StatelessWidget {
       obscureText: obscureText,
       enabled: enabled,
       textInputAction: textInputAction,
+      keyboardType: keyboardType,
       autofillHints: autofillHints,
+      onChanged: onChanged,
       onSubmitted: onSubmitted,
       style: AppTextStyles.body,
       decoration: InputDecoration(
         hintText: hintText,
+        errorText: errorText,
         fillColor: fillColor ?? AppColors.surface,
         prefixIcon: prefixIcon,
         suffixIcon: suffixIcon,

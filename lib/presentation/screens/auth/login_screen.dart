@@ -1,20 +1,23 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/providers/banking_providers.dart';
 import '../../../app/providers/dashboard_providers.dart';
+import '../../../app/router/app_routes.dart';
+import '../../../app/router/auth_navigation_notifier.dart';
 import '../../../core/domain/entities/user.dart';
 import '../../../core/errors/result.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_glass_theme.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../l10n/l10n.dart';
 import '../../utils/banking_failure_message_mapper.dart';
 import '../../widgets/ambient_background.dart';
 import '../../widgets/custom_text_field.dart';
 import '../../widgets/glass_container.dart';
+import '../../widgets/locale_selector_chips.dart';
 import '../../widgets/primary_button.dart';
-import '../home/dashboard_screen.dart';
-import 'register_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -28,6 +31,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   late final TextEditingController _passwordController;
   bool _isSubmitting = false;
   bool _obscurePassword = true;
+  String? _formError;
 
   @override
   void initState() {
@@ -51,6 +55,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     setState(() {
       _isSubmitting = true;
+      _formError = null;
     });
 
     try {
@@ -62,12 +67,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
       switch (result) {
         case Success<User>():
-          ref.read(authSessionEpochProvider.notifier).bump();
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(builder: (_) => const DashboardScreen()),
-          );
+          if (ref.read(authNavigationProvider) !=
+              AuthNavigationStatus.authenticated) {
+            ref.read(authSessionEpochProvider.notifier).bump();
+            ref.read(authNavigationProvider.notifier).markAuthenticated();
+          }
         case Failure<User>(:final failure):
-          _showMessage(BankingFailureMessageMapper.forLogin(failure));
+          setState(() {
+            _formError = BankingFailureMessageMapper.forLogin(
+              failure,
+              l10n: context.l10n,
+            );
+          });
       }
     } finally {
       if (mounted) {
@@ -78,14 +89,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
-  }
-
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final glassTheme =
         Theme.of(context).extension<AppGlassTheme>() ?? AppGlassTheme.standard;
 
@@ -101,6 +107,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: <Widget>[
+                    const Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: AppLocaleSelectorChips(compact: true),
+                    ),
+                    const SizedBox(height: 12),
                     GlassContainer(
                       padding: const EdgeInsets.all(14),
                       borderRadius: BorderRadius.circular(18),
@@ -119,7 +130,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Login to your account',
+                      l10n.loginSubtitle,
                       style: AppTextStyles.bodySecondary,
                       textAlign: TextAlign.center,
                     ),
@@ -140,13 +151,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          Text('Login', style: AppTextStyles.screenTitle),
+                          Text(l10n.login, style: AppTextStyles.screenTitle),
                           const SizedBox(height: 24),
                           CustomTextField(
                             controller: _emailController,
-                            hintText: 'Email',
+                            hintText: l10n.emailHint,
                             enabled: !_isSubmitting,
                             fillColor: AppColors.background,
+                            keyboardType: TextInputType.emailAddress,
+                            onChanged: (_) {
+                              if (_formError != null) {
+                                setState(() {
+                                  _formError = null;
+                                });
+                              }
+                            },
                             prefixIcon: const Icon(
                               Icons.email_outlined,
                               color: AppColors.textSecondary,
@@ -157,10 +176,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           const SizedBox(height: 16),
                           CustomTextField(
                             controller: _passwordController,
-                            hintText: 'Password',
+                            hintText: l10n.passwordHint,
                             obscureText: _obscurePassword,
                             enabled: !_isSubmitting,
                             fillColor: AppColors.background,
+                            onChanged: (_) {
+                              if (_formError != null) {
+                                setState(() {
+                                  _formError = null;
+                                });
+                              }
+                            },
                             prefixIcon: const Icon(
                               Icons.lock_outline_rounded,
                               color: AppColors.textSecondary,
@@ -172,8 +198,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 });
                               },
                               tooltip: _obscurePassword
-                                  ? 'Show password'
-                                  : 'Hide password',
+                                  ? l10n.showPassword
+                                  : l10n.hidePassword,
                               icon: Icon(
                                 _obscurePassword
                                     ? Icons.visibility_outlined
@@ -187,9 +213,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ],
                             onSubmitted: (_) => _onLoginPressed(),
                           ),
+                          if (_formError != null) ...<Widget>[
+                            const SizedBox(height: 12),
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _formError!,
+                                style: AppTextStyles.bodySecondary.copyWith(
+                                  color: AppColors.danger,
+                                ),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 24),
                           PrimaryButton(
-                            text: 'Login',
+                            text: l10n.login,
                             isLoading: _isSubmitting,
                             onPressed: _onLoginPressed,
                           ),
@@ -201,19 +239,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       onPressed: _isSubmitting
                           ? null
                           : () {
-                              Navigator.of(context).pushReplacement(
-                                MaterialPageRoute(
-                                  builder: (_) => const RegisterScreen(),
-                                ),
-                              );
+                              context.goNamed(AppRoutes.registerName);
                             },
                       child: Text.rich(
                         TextSpan(
-                          text: "Don't have an account? ",
+                          text: l10n.dontHaveAccountPrompt,
                           style: AppTextStyles.bodySecondary,
                           children: <InlineSpan>[
                             TextSpan(
-                              text: 'Create Account',
+                              text: l10n.createAccount,
                               style: AppTextStyles.bodySecondary.copyWith(
                                 color: AppColors.primary,
                                 fontWeight: FontWeight.w600,

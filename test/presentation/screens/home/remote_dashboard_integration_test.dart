@@ -1,8 +1,12 @@
 import 'dart:async';
 
+import 'package:bank_systm/app/app.dart';
 import 'package:bank_systm/app/backend_mode.dart';
 import 'package:bank_systm/app/providers/banking_providers.dart';
 import 'package:bank_systm/app/providers/dashboard_providers.dart';
+import 'package:bank_systm/app/router/app_router.dart';
+import 'package:bank_systm/app/router/app_routes.dart';
+import 'package:bank_systm/app/router/auth_navigation_notifier.dart';
 import 'package:bank_systm/core/domain/entities/admin_deposit_receipt.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
@@ -244,16 +248,20 @@ Widget _buildRemoteDashboard({
   return ProviderScope(
     overrides: [
       backendModeProvider.overrideWithValue(BackendMode.remote),
+      remoteAuthSessionEventsProvider.overrideWithValue(null),
       mockBankingApiProvider.overrideWith(
         (ref) => throw StateError('Remote UI must never touch MockBankingApi'),
       ),
       accountRepositoryProvider.overrideWithValue(accountRepo),
       transactionRepositoryProvider.overrideWithValue(txRepo),
+      initialAuthNavigationStatusProvider.overrideWithValue(
+        AuthNavigationStatus.authenticated,
+      ),
+      appRouterInitialLocationProvider.overrideWithValue(
+        AppRoutes.dashboardPath,
+      ),
     ],
-    child: MaterialApp(
-      theme: AppTheme.darkTheme,
-      home: const DashboardScreen(),
-    ),
+    child: const NovaBankApp(),
   );
 }
 
@@ -584,9 +592,16 @@ void main() {
         final container = ProviderContainer(
           overrides: [
             backendModeProvider.overrideWithValue(BackendMode.remote),
+            remoteAuthSessionEventsProvider.overrideWithValue(null),
             authRepositoryProvider.overrideWithValue(authRepo),
             accountRepositoryProvider.overrideWithValue(accountRepo),
             transactionRepositoryProvider.overrideWithValue(txRepo),
+            initialAuthNavigationStatusProvider.overrideWithValue(
+              AuthNavigationStatus.authenticated,
+            ),
+            appRouterInitialLocationProvider.overrideWithValue(
+              AppRoutes.dashboardPath,
+            ),
           ],
         );
         addTearDown(container.dispose);
@@ -608,10 +623,7 @@ void main() {
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
-            child: MaterialApp(
-              theme: AppTheme.darkTheme,
-              home: const DashboardScreen(),
-            ),
+            child: const NovaBankApp(),
           ),
         );
         await tester.pumpAndSettle();
@@ -980,6 +992,8 @@ void main() {
         await tester.enterText(transferFields.at(0), 'NB-900003');
         await tester.enterText(transferFields.at(1), '50.00');
         await tester.tap(find.text('Send'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirm Transfer'));
         await tester.pumpAndSettle();
         expect(find.text('USD 350.00'), findsOneWidget);
       },

@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../l10n/l10n.dart';
+
 /// Copies [accountNumber] to the system clipboard and displays a floating
 /// [SnackBar] confirming success or reporting failure.
 ///
@@ -15,15 +17,15 @@ Future<bool> copyAccountNumberToClipboard(
     return false;
   }
 
+  final l10n = context.l10n;
+
   try {
     await Clipboard.setData(ClipboardData(text: normalized));
   } on Object {
     if (context.mounted) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('Unable to copy account number')),
-        );
+        ..showSnackBar(SnackBar(content: Text(l10n.unableToCopyAccountNumber)));
     }
     return false;
   }
@@ -31,7 +33,7 @@ Future<bool> copyAccountNumberToClipboard(
   if (context.mounted) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('Account number copied')));
+      ..showSnackBar(SnackBar(content: Text(l10n.accountNumberCopied)));
   }
   return true;
 }

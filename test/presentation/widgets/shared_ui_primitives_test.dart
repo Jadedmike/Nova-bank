@@ -432,7 +432,8 @@ void main() {
         ),
       );
 
-      expect(find.textContaining('Transfer → '), findsOneWidget);
+      expect(find.text('Transfer'), findsOneWidget);
+      expect(find.text('To NB-100001'), findsOneWidget);
       expect(find.text(longNote), findsOneWidget);
       final amountFinder = find.text('-USD 300.00');
       expect(amountFinder, findsOneWidget);
@@ -470,7 +471,8 @@ void main() {
           ),
         );
 
-        expect(find.text('Transfer ← NB-200001'), findsOneWidget);
+        expect(find.text('Transfer'), findsOneWidget);
+        expect(find.text('From NB-200001'), findsOneWidget);
         expect(find.text('Transfer from NB-200001'), findsNothing);
         expect(find.text('+USD 100.00'), findsOneWidget);
         expect(find.text('Withdraw'), findsOneWidget);
@@ -518,7 +520,8 @@ void main() {
           ),
         );
 
-        expect(find.text('Transfer → NB-100001'), findsOneWidget);
+        expect(find.text('Transfer'), findsOneWidget);
+        expect(find.text('To NB-100001'), findsOneWidget);
         expect(find.text('Transfer to NB-100001'), findsNothing);
         expect(find.text('Payroll deposit'), findsOneWidget);
         expect(find.text('ATM cash withdrawal'), findsOneWidget);

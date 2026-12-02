@@ -50,7 +50,7 @@ class ActionTileButton extends StatelessWidget {
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Ink(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
+                    horizontal: 6,
                     vertical: 14,
                   ),
                   decoration: BoxDecoration(
@@ -100,7 +100,8 @@ class ActionTileButton extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                         textAlign: TextAlign.center,
-                        maxLines: 2,
+                        softWrap: true,
+                        maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],

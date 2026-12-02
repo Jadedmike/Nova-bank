@@ -1,21 +1,25 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/providers/banking_providers.dart';
 import '../../../app/providers/dashboard_providers.dart';
+import '../../../app/router/app_routes.dart';
+import '../../../app/router/auth_navigation_notifier.dart';
 import '../../../core/domain/entities/registration_result.dart';
+import '../../../core/errors/banking_failure.dart';
 import '../../../core/errors/result.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_glass_theme.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/utils/validators.dart';
+import '../../../l10n/l10n.dart';
 import '../../utils/banking_failure_message_mapper.dart';
 import '../../widgets/ambient_background.dart';
 import '../../widgets/custom_text_field.dart';
 import '../../widgets/glass_container.dart';
+import '../../widgets/locale_selector_chips.dart';
 import '../../widgets/primary_button.dart';
-import '../home/dashboard_screen.dart';
-import 'login_screen.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -29,6 +33,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   late final TextEditingController _passwordController;
   bool _isSubmitting = false;
   bool _obscurePassword = true;
+  String? _emailError;
+  String? _passwordError;
+  String? _formError;
 
   @override
   void initState() {
@@ -47,24 +54,45 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   Future<void> _onCreateAccountPressed() async {
     if (_isSubmitting) return;
 
+    final l10n = context.l10n;
     final email = _emailController.text.trim();
     final password = _passwordController.text;
 
-    final emailError = Validators.validateEmail(email);
-    final passwordError = Validators.validatePassword(password);
-
-    if (emailError != null) {
-      _showMessage(emailError);
+    if (Validators.validateEmail(email) != null) {
+      setState(() {
+        _emailError = BankingFailureMessageMapper.forRegister(
+          ValidationFailure(
+            field: 'email',
+            code: email.isEmpty ? 'empty' : 'invalid',
+          ),
+          l10n: l10n,
+        );
+        _passwordError = null;
+        _formError = null;
+      });
       return;
     }
 
-    if (passwordError != null) {
-      _showMessage(passwordError);
+    if (Validators.validatePassword(password) != null) {
+      setState(() {
+        _emailError = null;
+        _passwordError = BankingFailureMessageMapper.forRegister(
+          ValidationFailure(
+            field: 'password',
+            code: password.isEmpty ? 'empty' : 'too_short',
+          ),
+          l10n: l10n,
+        );
+        _formError = null;
+      });
       return;
     }
 
     setState(() {
       _isSubmitting = true;
+      _emailError = null;
+      _passwordError = null;
+      _formError = null;
     });
 
     try {
@@ -78,17 +106,23 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         case Success<RegistrationResult>(:final value):
           switch (value) {
             case RegistrationAuthenticated():
-              ref.read(authSessionEpochProvider.notifier).bump();
-              Navigator.of(context).pushReplacement(
-                MaterialPageRoute(builder: (_) => const DashboardScreen()),
-              );
+              if (ref.read(authNavigationProvider) !=
+                  AuthNavigationStatus.authenticated) {
+                ref.read(authSessionEpochProvider.notifier).bump();
+                ref.read(authNavigationProvider.notifier).markAuthenticated();
+              }
             case RegistrationConfirmationRequired(:final email):
               _showMessage(
-                'Check $email to confirm your account before logging in.',
+                context.l10n.registrationConfirmationRequired(email),
               );
           }
         case Failure<RegistrationResult>(:final failure):
-          _showMessage(BankingFailureMessageMapper.forRegister(failure));
+          setState(() {
+            _formError = BankingFailureMessageMapper.forRegister(
+              failure,
+              l10n: context.l10n,
+            );
+          });
       }
     } finally {
       if (mounted) {
@@ -107,6 +141,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final glassTheme =
         Theme.of(context).extension<AppGlassTheme>() ?? AppGlassTheme.standard;
 
@@ -122,6 +157,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: <Widget>[
+                    const Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: AppLocaleSelectorChips(compact: true),
+                    ),
+                    const SizedBox(height: 12),
                     GlassContainer(
                       padding: const EdgeInsets.all(14),
                       borderRadius: BorderRadius.circular(18),
@@ -140,7 +180,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Create your account',
+                      l10n.registerSubtitle,
                       style: AppTextStyles.bodySecondary,
                       textAlign: TextAlign.center,
                     ),
@@ -161,13 +201,23 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          Text('Register', style: AppTextStyles.screenTitle),
+                          Text(l10n.register, style: AppTextStyles.screenTitle),
                           const SizedBox(height: 24),
                           CustomTextField(
                             controller: _emailController,
-                            hintText: 'Email',
+                            hintText: l10n.emailHint,
                             enabled: !_isSubmitting,
                             fillColor: AppColors.background,
+                            keyboardType: TextInputType.emailAddress,
+                            errorText: _emailError,
+                            onChanged: (_) {
+                              if (_emailError != null || _formError != null) {
+                                setState(() {
+                                  _emailError = null;
+                                  _formError = null;
+                                });
+                              }
+                            },
                             prefixIcon: const Icon(
                               Icons.email_outlined,
                               color: AppColors.textSecondary,
@@ -178,10 +228,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                           const SizedBox(height: 16),
                           CustomTextField(
                             controller: _passwordController,
-                            hintText: 'Password',
+                            hintText: l10n.passwordHint,
                             obscureText: _obscurePassword,
                             enabled: !_isSubmitting,
                             fillColor: AppColors.background,
+                            errorText: _passwordError,
+                            onChanged: (_) {
+                              if (_passwordError != null ||
+                                  _formError != null) {
+                                setState(() {
+                                  _passwordError = null;
+                                  _formError = null;
+                                });
+                              }
+                            },
                             prefixIcon: const Icon(
                               Icons.lock_outline_rounded,
                               color: AppColors.textSecondary,
@@ -193,8 +253,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                                 });
                               },
                               tooltip: _obscurePassword
-                                  ? 'Show password'
-                                  : 'Hide password',
+                                  ? l10n.showPassword
+                                  : l10n.hidePassword,
                               icon: Icon(
                                 _obscurePassword
                                     ? Icons.visibility_outlined
@@ -208,9 +268,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                             ],
                             onSubmitted: (_) => _onCreateAccountPressed(),
                           ),
+                          if (_formError != null) ...<Widget>[
+                            const SizedBox(height: 12),
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _formError!,
+                                style: AppTextStyles.bodySecondary.copyWith(
+                                  color: AppColors.danger,
+                                ),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 24),
                           PrimaryButton(
-                            text: 'Create Account',
+                            text: l10n.createAccount,
                             isLoading: _isSubmitting,
                             onPressed: _onCreateAccountPressed,
                           ),
@@ -222,19 +294,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       onPressed: _isSubmitting
                           ? null
                           : () {
-                              Navigator.of(context).pushReplacement(
-                                MaterialPageRoute(
-                                  builder: (_) => const LoginScreen(),
-                                ),
-                              );
+                              context.goNamed(AppRoutes.loginName);
                             },
                       child: Text.rich(
                         TextSpan(
-                          text: 'Already have an account? ',
+                          text: l10n.alreadyHaveAccountPrompt,
                           style: AppTextStyles.bodySecondary,
                           children: <InlineSpan>[
                             TextSpan(
-                              text: 'Login',
+                              text: l10n.login,
                               style: AppTextStyles.bodySecondary.copyWith(
                                 color: AppColors.primary,
                                 fontWeight: FontWeight.w600,
