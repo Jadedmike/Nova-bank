@@ -993,7 +993,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(find.text('Nova Bank'), findsOneWidget);
+          expect(find.text('NOVA BANK'), findsOneWidget);
           expect(
             find.widgetWithText(ElevatedButton, 'Create Account'),
             findsOneWidget,
@@ -1033,7 +1033,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(AmbientBackground), findsOneWidget);
-        expect(find.byType(GlassContainer), findsNWidgets(2));
+        expect(find.byType(GlassContainer), findsOneWidget);
         expect(find.byType(BackdropFilter), findsOneWidget);
         expect(tester.takeException(), isNull);
 
@@ -1060,7 +1060,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(BackdropFilter), findsNothing);
-        expect(find.byType(GlassContainer), findsNWidgets(2));
+        expect(find.byType(GlassContainer), findsOneWidget);
       },
     );
   });
@@ -1255,7 +1255,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(find.text('Nova Bank'), findsOneWidget);
+          expect(find.text('NOVA BANK'), findsOneWidget);
           expect(find.widgetWithText(ElevatedButton, 'Login'), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
@@ -1292,7 +1292,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(AmbientBackground), findsOneWidget);
-        expect(find.byType(GlassContainer), findsNWidgets(2));
+        expect(find.byType(GlassContainer), findsOneWidget);
         expect(find.byType(BackdropFilter), findsOneWidget);
         expect(tester.takeException(), isNull);
 
@@ -1319,7 +1319,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(BackdropFilter), findsNothing);
-        expect(find.byType(GlassContainer), findsNWidgets(2));
+        expect(find.byType(GlassContainer), findsOneWidget);
       },
     );
   });
@@ -2248,7 +2248,7 @@ void main() {
           tester
               .widget<NavigationBar>(find.byType(NavigationBar))
               .selectedIndex,
-          1,
+          2,
         );
         expect(find.text('Transaction history'), findsOneWidget);
         expect(find.text('-USD 50.00'), findsOneWidget);
@@ -2262,7 +2262,7 @@ void main() {
           tester
               .widget<NavigationBar>(find.byType(NavigationBar))
               .selectedIndex,
-          2,
+          3,
         );
         expect(find.text('Account Details'), findsOneWidget);
         expect(find.text('NB-200001'), findsOneWidget);
@@ -2494,8 +2494,8 @@ void main() {
       'session expiration while viewing Activity or Account redirects to LoginScreen once',
       (WidgetTester tester) async {
         for (final entry in <({String label, int index})>[
-          (label: 'Activity', index: 1),
-          (label: 'Account', index: 2),
+          (label: 'Activity', index: 2),
+          (label: 'Account', index: 3),
         ]) {
           await initTestBackend();
           final completer = Completer<Result<BankAccount?>>();

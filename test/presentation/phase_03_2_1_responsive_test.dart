@@ -329,7 +329,7 @@ void main() {
           expect(tester.takeException(), isNull);
 
           // Activity tab: centered and max-width constrained
-          await selectDestination(tester, 1);
+          await selectDestination(tester, 2);
           expect(find.byType(ActivityTabView), findsOneWidget);
           final activityTileRect = tester.getRect(
             find.byType(TransactionListTile).first,
@@ -345,7 +345,7 @@ void main() {
           expect(tester.takeException(), isNull);
 
           // Account tab: centered and max-width constrained
-          await selectDestination(tester, 2);
+          await selectDestination(tester, 3);
           expect(find.byType(AccountTabView), findsOneWidget);
           expect(find.text('Account Details'), findsOneWidget);
           expect(tester.takeException(), isNull);
@@ -531,7 +531,7 @@ void main() {
         expect(txRepo.getTransactionsCalls, baseTx + 1);
 
         // Switching to Activity triggers 0 extra calls
-        await selectDestination(tester, 1);
+        await selectDestination(tester, 2);
         expect(accountRepo.getCurrentAccountCalls, baseAccount + 1);
         expect(txRepo.getTransactionsCalls, baseTx + 1);
 
@@ -544,7 +544,7 @@ void main() {
         expect(txRepo.getTransactionsCalls, baseTx + 2);
 
         // Switching to Account triggers 0 extra calls
-        await selectDestination(tester, 2);
+        await selectDestination(tester, 3);
         expect(accountRepo.getCurrentAccountCalls, baseAccount + 1);
         expect(txRepo.getTransactionsCalls, baseTx + 2);
 
@@ -599,12 +599,12 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.scrollUntilVisible(
-          find.text('Deposit'),
+          find.text('Deposit').first,
           120,
           scrollable: find.byType(Scrollable).first,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Deposit'));
+        await tester.tap(find.text('Deposit').first);
         await tester.pumpAndSettle();
 
         final compactDialogContentRect = tester.getRect(

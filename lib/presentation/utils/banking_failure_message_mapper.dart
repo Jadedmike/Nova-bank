@@ -34,12 +34,18 @@ final class BankingFailureMessageMapper {
       InsufficientFundsFailure() => loc.errorInsufficientBalance,
       NotFoundFailure(resource: 'recipient_account') =>
         loc.errorRecipientNotFound,
+      NotFoundFailure(resource: 'virtual_card') => loc.errorCardNotFound,
       NotFoundFailure() => loc.errorAccountNotFound,
       ConflictFailure(code: 'self_transfer') => loc.errorSelfTransfer,
       ConflictFailure(code: 'account_not_active') => loc.errorAccountNotActive,
+      ConflictFailure(code: 'virtual_card_closed') => loc.errorCardClosed,
+      ConflictFailure(code: 'custom_card_limit_reached') =>
+        loc.maxCustomCardsReached,
       ConflictFailure(code: 'idempotency_key_reused') =>
         loc.errorDuplicateRequest,
       ValidationFailure(field: 'amount') => loc.errorEnterValidAmount,
+      ValidationFailure(field: 'cardholderName') =>
+        loc.errorCardholderNameInvalid,
       ValidationFailure() => loc.errorEnterValidData,
       UnauthenticatedFailure() => loc.errorSessionExpired,
       UnauthorizedFailure() => loc.errorUnauthorized,

@@ -580,7 +580,7 @@ void main() {
         expect(find.byType(TransactionListTile), findsNWidgets(7));
         expect(transactionRepo.getTransactionsCalls, txCallsBefore);
         final navBar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-        expect(navBar.selectedIndex, 1);
+        expect(navBar.selectedIndex, 2);
       },
     );
   });

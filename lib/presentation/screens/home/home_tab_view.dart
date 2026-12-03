@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/backend_mode.dart';
+import '../../../app/providers/card_providers.dart';
 import '../../../core/domain/entities/bank_account.dart';
 import '../../../core/domain/entities/bank_transaction.dart';
 import '../../../core/theme/app_colors.dart';
@@ -10,6 +11,7 @@ import '../../layout/breakpoints.dart';
 import '../../layout/responsive_content.dart';
 import '../../widgets/action_tile_button.dart';
 import '../../widgets/balance_hero_card.dart';
+import '../../widgets/cards_preview_section.dart';
 import '../../widgets/dashboard_tab_header.dart';
 import '../../widgets/transaction_list_tile.dart';
 
@@ -44,6 +46,10 @@ class HomeTabView extends StatelessWidget {
   final VoidCallback onWithdraw;
   final VoidCallback onTransfer;
   final VoidCallback onSeeAll;
+  final CardsState cardsState;
+  final String? cardsErrorMessage;
+  final VoidCallback? onViewAllCards;
+  final VoidCallback? onRetryCards;
 
   const HomeTabView({
     super.key,
@@ -72,6 +78,10 @@ class HomeTabView extends StatelessWidget {
     required this.onWithdraw,
     required this.onTransfer,
     required this.onSeeAll,
+    this.cardsState = const CardsState.idle(),
+    this.cardsErrorMessage,
+    this.onViewAllCards,
+    this.onRetryCards,
   });
 
   String _localizedAccountStatus(
@@ -182,38 +192,6 @@ class HomeTabView extends StatelessWidget {
     );
   }
 
-  Widget _buildTransactionsSliver({
-    required AppLocalizations l10n,
-    required double horizontalPadding,
-  }) {
-    if (isAccountLoading ||
-        isTransactionsLoading ||
-        (transactionsErrorMessage != null && transactions.isEmpty) ||
-        transactions.isEmpty) {
-      return SliverFillRemaining(
-        hasScrollBody: false,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          child: Center(child: _buildTransactionsStateWidget(l10n)),
-        ),
-      );
-    }
-
-    final previewCount = transactions.length > recentTransactionLimit
-        ? recentTransactionLimit
-        : transactions.length;
-
-    return SliverPadding(
-      padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 24),
-      sliver: SliverList.builder(
-        itemCount: previewCount,
-        itemBuilder: (context, index) {
-          return TransactionListTile(transaction: transactions[index]);
-        },
-      ),
-    );
-  }
-
   Widget _buildRecentTransactionsHeader(AppLocalizations l10n) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -294,6 +272,7 @@ class HomeTabView extends StatelessWidget {
               title: l10n.transfer,
               icon: Icons.swap_horiz_rounded,
               tooltip: customerActionsDisabled ? customerDisabledTooltip : null,
+              isHighlighted: true,
               onTap: customerActionsDisabled ? null : onTransfer,
             ),
           ),
@@ -307,6 +286,18 @@ class HomeTabView extends StatelessWidget {
             child: Text(
               l10n.remoteDepositsAdminOnlyNotice,
               style: AppTextStyles.caption,
+            ),
+          )
+        : null;
+
+    final Widget? cardsPreview = onViewAllCards != null
+        ? Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: CardsPreviewSection(
+              cardsState: cardsState,
+              errorMessage: cardsErrorMessage,
+              onViewAllCards: onViewAllCards!,
+              onRetry: onRetryCards,
             ),
           )
         : null;
@@ -358,6 +349,7 @@ class HomeTabView extends StatelessWidget {
                                 const SizedBox(height: 20),
                                 actionTilesRow,
                                 ?remoteNotice,
+                                ?cardsPreview,
                               ],
                             ),
                           ),
@@ -382,7 +374,12 @@ class HomeTabView extends StatelessWidget {
           } else {
             slivers = <Widget>[
               SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  0,
+                  horizontalPadding,
+                  24,
+                ),
                 sliver: SliverToBoxAdapter(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -394,16 +391,14 @@ class HomeTabView extends StatelessWidget {
                       const SizedBox(height: 24),
                       Center(child: actionTilesRow),
                       ?remoteNotice,
-                      const SizedBox(height: 28),
+                      ?cardsPreview,
+                      const SizedBox(height: 18),
                       _buildRecentTransactionsHeader(l10n),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
+                      _buildTransactionsStateWidget(l10n),
                     ],
                   ),
                 ),
-              ),
-              _buildTransactionsSliver(
-                l10n: l10n,
-                horizontalPadding: horizontalPadding,
               ),
             ];
           }

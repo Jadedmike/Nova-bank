@@ -40,10 +40,15 @@ class DashboardTabHeader extends StatelessWidget {
         GlassContainer(
           padding: const EdgeInsets.all(10),
           borderRadius: BorderRadius.circular(14),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: <Color>[AppColors.cardTealStart, AppColors.cardTealMid],
+          ),
           borderColor: glassTheme.glassHighlightBorder,
           child: const Icon(
             Icons.account_balance_rounded,
-            color: AppColors.primary,
+            color: AppColors.neonLime,
             size: 22,
           ),
         ),

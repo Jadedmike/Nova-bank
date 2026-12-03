@@ -3,27 +3,33 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/backend_mode.dart';
 import '../../../app/providers/banking_providers.dart';
+import '../../../app/providers/card_providers.dart';
 import '../../../app/providers/dashboard_providers.dart';
 import '../../../app/providers/locale_provider.dart';
 import '../../../app/router/auth_navigation_notifier.dart';
 import '../../../core/domain/entities/admin_deposit_receipt.dart';
 import '../../../core/domain/entities/bank_account.dart';
 import '../../../core/domain/entities/transfer_receipt.dart';
+import '../../../core/domain/entities/virtual_card.dart';
 import '../../../core/domain/money.dart';
 import '../../../core/errors/banking_failure.dart';
 import '../../../core/errors/result.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_glass_theme.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/idempotency_key_generator.dart';
 import '../../../l10n/l10n.dart';
 import '../../layout/breakpoints.dart';
 import '../../utils/banking_failure_message_mapper.dart';
 import '../../utils/clipboard_helper.dart';
 import '../../widgets/ambient_background.dart';
+import '../../widgets/floating_capsule_nav_bar.dart';
 import 'account_tab_view.dart';
 import 'activity_tab_view.dart';
+import 'cards_tab_view.dart';
 import 'dialogs/admin_deposit_dialog.dart';
 import 'dialogs/amount_dialog.dart';
+import 'dialogs/create_card_dialog.dart';
 import 'dialogs/transfer_dialog.dart';
 import 'home_tab_view.dart';
 
@@ -38,6 +44,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   bool _isLoggingOut = false;
   bool _hasNavigatedToLogin = false;
   bool _isRefreshingHome = false;
+  bool _isRefreshingCards = false;
   bool _isRefreshingActivity = false;
   bool _isRefreshingAccount = false;
   int _selectedIndex = 0;
@@ -45,6 +52,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   void _clearDashboardState() {
     if (!mounted) return;
     ref.read(transactionHistoryProvider.notifier).clear();
+    ref.read(cardsProvider.notifier).clear();
+    ref.read(activeAccountsProvider.notifier).clear();
     ref.read(accountDashboardProvider.notifier).clear();
     ref.read(adminCapabilityProvider.notifier).clear();
   }
@@ -78,7 +87,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     await ref.read(accountDashboardProvider.notifier).refresh();
     if (!mounted) return;
     if (ref.read(accountDashboardProvider).account != null) {
-      await ref.read(transactionHistoryProvider.notifier).refresh();
+      await Future.wait<void>(<Future<void>>[
+        ref.read(transactionHistoryProvider.notifier).refresh(),
+        ref.read(cardsProvider.notifier).refresh(),
+      ]);
+    }
+  }
+
+  Future<void> _triggerDesktopCardsRefresh() async {
+    if (_isRefreshingCards) return;
+    setState(() => _isRefreshingCards = true);
+    try {
+      await Future.wait<void>(<Future<void>>[
+        ref.read(cardsProvider.notifier).refresh(),
+        ref.read(activeAccountsProvider.notifier).refresh(),
+      ]);
+    } finally {
+      if (mounted) {
+        setState(() => _isRefreshingCards = false);
+      }
     }
   }
 
@@ -390,6 +417,76 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     await copyAccountNumberToClipboard(context, accountNumber);
   }
 
+  Future<void> _showCreateCardDialog() async {
+    final activeState = ref.read(activeAccountsProvider);
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return CreateCardDialog(
+          activeAccounts: activeState.accounts,
+          initialAccountId: activeState.defaultSelectedAccountId,
+          onCreate:
+              ({
+                required String accountId,
+                required String cardholderName,
+                required String idempotencyKey,
+              }) async {
+                final result = await ref
+                    .read(cardsProvider.notifier)
+                    .createCustomCard(
+                      accountId: accountId,
+                      cardholderName: cardholderName,
+                      idempotencyKey: idempotencyKey,
+                    );
+                if (!mounted) return null;
+                switch (result) {
+                  case Success<VirtualCard>():
+                    return null;
+                  case Failure<VirtualCard>(:final failure):
+                    if (_handleSessionExpiration(failure)) {
+                      if (dialogContext.mounted) {
+                        Navigator.of(dialogContext).pop(false);
+                      }
+                      return null;
+                    }
+                    return _mapFailureMessage(failure);
+                }
+              },
+        );
+      },
+    );
+    if (created == true && mounted) {
+      _showMessage(context.l10n.cardCreatedSuccess);
+    }
+  }
+
+  Future<void> _onToggleCardFreeze(VirtualCard card) async {
+    if (card.status == VirtualCardStatus.closed) return;
+    final nextStatus = card.status == VirtualCardStatus.frozen
+        ? VirtualCardStatus.active
+        : VirtualCardStatus.frozen;
+
+    final result = await ref
+        .read(cardsProvider.notifier)
+        .setCardStatus(
+          cardId: card.id,
+          status: nextStatus,
+          idempotencyKey: IdempotencyKeyGenerator.generate(),
+        );
+    if (!mounted) return;
+    switch (result) {
+      case Success<VirtualCard>(:final value):
+        _showMessage(
+          value.status == VirtualCardStatus.frozen
+              ? context.l10n.cardFrozenSuccess
+              : context.l10n.cardUnfrozenSuccess,
+        );
+      case Failure<VirtualCard>(:final failure):
+        if (_handleSessionExpiration(failure)) return;
+        _showMessage(_mapFailureMessage(failure));
+    }
+  }
+
   Widget _buildNavigationRail({
     required AppLocalizations l10n,
     required AppGlassTheme glassTheme,
@@ -414,7 +511,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             });
           },
           backgroundColor: Colors.transparent,
-          indicatorColor: AppColors.secondary,
+          indicatorColor: AppColors.neonLime,
           useIndicator: true,
           minWidth: sizeClass.isMedium
               ? ResponsiveBreakpoints.mediumRailWidth
@@ -423,7 +520,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ? NavigationRailLabelType.all
               : NavigationRailLabelType.selected,
           selectedLabelTextStyle: AppTextStyles.caption.copyWith(
-            color: AppColors.textPrimary,
+            color: AppColors.neonLime,
             fontWeight: FontWeight.w600,
           ),
           unselectedLabelTextStyle: AppTextStyles.caption.copyWith(
@@ -448,35 +545,43 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               : null,
           destinations: <NavigationRailDestination>[
             NavigationRailDestination(
-              icon: const Icon(
-                Icons.home_outlined,
-                color: AppColors.textSecondary,
-              ),
+              icon: const Icon(Icons.home_outlined, color: AppColors.textMuted),
               selectedIcon: const Icon(
                 Icons.home_rounded,
-                color: AppColors.onSecondary,
+                color: AppColors.navy,
               ),
               label: Text(l10n.navHome),
             ),
             NavigationRailDestination(
               icon: const Icon(
+                Icons.credit_card_outlined,
+                color: AppColors.textMuted,
+              ),
+              selectedIcon: const Icon(
+                Icons.credit_card_rounded,
+                color: AppColors.navy,
+              ),
+              label: Text(l10n.navCards),
+            ),
+            NavigationRailDestination(
+              icon: const Icon(
                 Icons.receipt_long_rounded,
-                color: AppColors.textSecondary,
+                color: AppColors.textMuted,
               ),
               selectedIcon: const Icon(
                 Icons.receipt_long_rounded,
-                color: AppColors.onSecondary,
+                color: AppColors.navy,
               ),
               label: Text(l10n.navActivity),
             ),
             NavigationRailDestination(
               icon: const Icon(
                 Icons.person_outline_rounded,
-                color: AppColors.textSecondary,
+                color: AppColors.textMuted,
               ),
               selectedIcon: const Icon(
                 Icons.person_rounded,
-                color: AppColors.onSecondary,
+                color: AppColors.navy,
               ),
               label: Text(l10n.navAccount),
             ),
@@ -490,61 +595,51 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     required AppLocalizations l10n,
     required AppGlassTheme glassTheme,
   }) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.glassSurfaceElevated,
-        border: Border(top: BorderSide(color: glassTheme.glassBorder)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: NavigationBar(
-          selectedIndex: _selectedIndex,
-          backgroundColor: Colors.transparent,
-          indicatorColor: AppColors.secondary,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          onDestinationSelected: (index) {
-            setState(() {
-              _selectedIndex = index;
-            });
-          },
-          destinations: <NavigationDestination>[
-            NavigationDestination(
-              icon: const Icon(
-                Icons.home_outlined,
-                color: AppColors.textSecondary,
-              ),
-              selectedIcon: const Icon(
-                Icons.home_rounded,
-                color: AppColors.onSecondary,
-              ),
-              label: l10n.navHome,
-            ),
-            NavigationDestination(
-              icon: const Icon(
-                Icons.receipt_long_rounded,
-                color: AppColors.textSecondary,
-              ),
-              selectedIcon: const Icon(
-                Icons.receipt_long_rounded,
-                color: AppColors.onSecondary,
-              ),
-              label: l10n.navActivity,
-            ),
-            NavigationDestination(
-              icon: const Icon(
-                Icons.person_outline_rounded,
-                color: AppColors.textSecondary,
-              ),
-              selectedIcon: const Icon(
-                Icons.person_rounded,
-                color: AppColors.onSecondary,
-              ),
-              label: l10n.navAccount,
-            ),
-          ],
+    return FloatingCapsuleNavBar(
+      selectedIndex: _selectedIndex,
+      glassTheme: glassTheme,
+      onDestinationSelected: (index) {
+        setState(() {
+          _selectedIndex = index;
+        });
+      },
+      destinations: <NavigationDestination>[
+        NavigationDestination(
+          icon: const Icon(Icons.home_outlined, color: AppColors.textMuted),
+          selectedIcon: const Icon(Icons.home_rounded, color: AppColors.navy),
+          label: l10n.navHome,
         ),
-      ),
+        NavigationDestination(
+          icon: const Icon(
+            Icons.credit_card_outlined,
+            color: AppColors.textMuted,
+          ),
+          selectedIcon: const Icon(
+            Icons.credit_card_rounded,
+            color: AppColors.navy,
+          ),
+          label: l10n.navCards,
+        ),
+        NavigationDestination(
+          icon: const Icon(
+            Icons.receipt_long_rounded,
+            color: AppColors.textMuted,
+          ),
+          selectedIcon: const Icon(
+            Icons.receipt_long_rounded,
+            color: AppColors.navy,
+          ),
+          label: l10n.navActivity,
+        ),
+        NavigationDestination(
+          icon: const Icon(
+            Icons.person_outline_rounded,
+            color: AppColors.textMuted,
+          ),
+          selectedIcon: const Icon(Icons.person_rounded, color: AppColors.navy),
+          label: l10n.navAccount,
+        ),
+      ],
     );
   }
 
@@ -576,9 +671,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       },
     );
 
+    ref.listen<BankingFailure?>(
+      cardsProvider.select((state) => state.failure),
+      (previous, next) {
+        if (next == null || next == previous) return;
+        _handleSessionExpiration(next);
+      },
+    );
+
     final backendMode = ref.watch(backendModeProvider);
     final accountState = ref.watch(accountDashboardProvider);
     final txState = ref.watch(transactionHistoryProvider);
+    final cardsState = ref.watch(cardsProvider);
+    final activeAccountsState = ref.watch(activeAccountsProvider);
     final adminState = ref.watch(adminCapabilityProvider);
     final selectedLocale = ref.watch(appLocaleProvider);
     final glassTheme =
@@ -586,6 +691,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
     final accountErrorMessage = accountState.failure != null
         ? _mapFailureMessage(accountState.failure!)
+        : null;
+    final cardsErrorMessage = cardsState.failure != null
+        ? _mapFailureMessage(cardsState.failure!)
         : null;
     final txInitialErrorMessage = txState.initialFailure != null
         ? _mapFailureMessage(txState.initialFailure!)
@@ -668,9 +776,48 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     onTransfer: _showTransferDialog,
                     onSeeAll: () {
                       setState(() {
+                        _selectedIndex = 2;
+                      });
+                    },
+                    cardsState: cardsState,
+                    cardsErrorMessage: cardsErrorMessage,
+                    onViewAllCards: () {
+                      setState(() {
                         _selectedIndex = 1;
                       });
                     },
+                    onRetryCards: cardsState.failure != null
+                        ? () {
+                            ref
+                                .read(cardsProvider.notifier)
+                                .refresh(showLoadingSpinner: true);
+                          }
+                        : null,
+                  ),
+                  CardsTabView(
+                    cardsState: cardsState,
+                    hasActiveAccounts: activeAccountsState.hasActiveAccounts,
+                    isVisible: _selectedIndex == 1,
+                    errorMessage: cardsErrorMessage,
+                    isRefreshing: _isRefreshingCards,
+                    showHeaderLogout: !sizeClass.placesLogoutInRail,
+                    onRefresh: () async {
+                      await Future.wait<void>(<Future<void>>[
+                        ref.read(cardsProvider.notifier).refresh(),
+                        ref.read(activeAccountsProvider.notifier).refresh(),
+                      ]);
+                    },
+                    onDesktopRefresh: _triggerDesktopCardsRefresh,
+                    onRetry: cardsState.failure != null
+                        ? () {
+                            ref
+                                .read(cardsProvider.notifier)
+                                .refresh(showLoadingSpinner: true);
+                          }
+                        : null,
+                    onLogout: _logout,
+                    onCreateCard: _showCreateCardDialog,
+                    onToggleFreeze: _onToggleCardFreeze,
                   ),
                   ActivityTabView(
                     transactions: txState.items,
