@@ -1,114 +1,170 @@
 # Nova Bank
 
-A full-stack **Flutter + Supabase + PostgreSQL** banking simulation engineered with Clean Architecture, Riverpod dependency injection, dual Mock/Remote backend isolation, Row Level Security (RLS), atomic `SECURITY DEFINER` financial RPCs, and a Navy & Cyan glassmorphic UI.
+[![CI](https://github.com/Jadedmike/Nova-bank/actions/workflows/ci.yml/badge.svg)](https://github.com/Jadedmike/Nova-bank/actions/workflows/ci.yml)
+![Flutter](https://img.shields.io/badge/Flutter-3.50.0-02569B?logo=flutter&logoColor=white)
+![Dart SDK](https://img.shields.io/badge/Dart%20SDK-%5E3.11.1-0175C2?logo=dart&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-> **Disclaimer:** Nova Bank is a portfolio banking simulation built for software engineering evaluation. It is **not** a licensed financial institution, does not connect to real payment rails, and does not process real money or settlements.
+A full-stack **Flutter + Supabase + PostgreSQL** banking simulation engineered with Clean Architecture, Riverpod (`flutter_riverpod`) dependency injection and state management, declarative `GoRouter` navigation, dual Mock/Remote backend isolation, bilingual English (LTR) & Arabic (RTL) localization, demonstrative Virtual Cards, Row Level Security (RLS), and atomic `SECURITY DEFINER` financial RPCs.
+
+> **Disclaimer:** Nova Bank is a portfolio engineering project and banking simulation. It is **not** a licensed financial institution, does not connect to real payment rails or card networks, and does not process real money, settlements, or real card payments.
 
 ---
 
 ## Table of Contents
 
-- [Project Overview](#project-overview)
-- [Key Engineering Highlights](#key-engineering-highlights)
+- [Project Overview & Feature Highlights](#project-overview--feature-highlights)
+- [Screenshots](#screenshots)
 - [Architecture](#architecture)
-- [Backend Modes (Mock vs. Remote)](#backend-modes-mock-vs-remote)
-- [Authentication and Session Handling](#authentication-and-session-handling)
-- [Database and Financial Security](#database-and-financial-security)
+- [Backend Modes (Mock vs. Remote) & Release Safety](#backend-modes-mock-vs-remote--release-safety)
+- [Authentication, Onboarding & Routing](#authentication-onboarding--routing)
+- [Database, RLS & Virtual Cards Security](#database-rls--virtual-cards-security)
 - [Admin Provisioning](#admin-provisioning)
+- [Localization & Responsive Design](#localization--responsive-design)
 - [Technology Stack](#technology-stack)
 - [Project Structure](#project-structure)
-- [Getting Started (Windows PowerShell)](#getting-started-windows-powershell)
-- [Testing and Quality](#testing-and-quality)
-- [Screenshots](#screenshots)
+- [Getting Started](#getting-started)
+- [Testing, Static Analysis & CI](#testing-static-analysis--ci)
 - [Limitations and Disclaimer](#limitations-and-disclaimer)
 - [License](#license)
 
 ---
 
-## Project Overview
+## Project Overview & Feature Highlights
 
-Nova Bank models end-to-end personal banking workflows across two isolated backends that share a single backend-agnostic Domain layer:
+Nova Bank models end-to-end personal banking workflows across two isolated backends that share a backend-agnostic Domain layer:
 
-- **Onboarding & Authentication:** Email/password registration (including email-confirmation handling), login, logout, and automatic session restoration on restart.
-- **Primary Account Lifecycle:** Explicit primary account provisioning (`NB-...` public account numbers), balance display, and account details with one-tap **Copy Account Number** on both the Dashboard and Account tabs.
-- **Financial Operations:** Admin-only deposits (in Remote Mode), customer withdrawals, and customer-to-customer transfers by public account number with canonical idempotency protection.
-- **Transaction Ledger:** Deterministic, keyset-paginated activity history (`created_at DESC, id DESC`) with cross-user isolation.
+- **Onboarding & Authentication:** Persisted first-launch onboarding (`GetStartedScreen` -> `AuthChoiceScreen` -> `LoginScreen` / `RegisterScreen`), email/password registration with confirmation-flow support, and refresh-capable session restoration on restart.
+- **Primary Accounts & Financial Operations:** Explicit primary account provisioning (`NB-...` public account numbers), one-tap Copy Account Number, Remote Admin Deposit, customer Withdraw, two-step Transfer (review/confirmation dialog with Option A counterparty UUID privacy), and keyset-paginated Activity history (`created_at DESC, id DESC`).
+- **Demo Virtual Cards:** One auto-provisioned default virtual card plus up to five non-closed custom cards (`active` or `frozen`), a swipeable `PageView` carousel (`CardsTabView`), Home preview (`CardsPreviewSection`), status toggling (freeze/unfreeze), and masked/revealed details. *All cards use synthetic `NV-DEMO-XXXX-XXXX` identifiers and cannot process real payments.*
+- **Bilingual Localization & Responsive UI:** English (`en`, LTR) and Arabic (`ar`, RTL) with live language switching, Material 3 breakpoints (`compact`, `medium`, `expanded`, `large`), floating capsule navigation on mobile, `NavigationRail` on wider viewports, and Nova Premium Fintech styling (`#101923` Deep Navy, `#202B34` Elevated Surface, `#35CFC1` Turquoise, `#B9F52A` Neon Lime).
+- **Exact Integer Minor-Unit Arithmetic (`Money`):** Safe integer minor units (`0` to `9007199254740991`, `0–4` fractional digits) with zero floating-point arithmetic.
 
 ---
 
-## Key Engineering Highlights
+## Screenshots
 
-- **Dual Mock / Remote Architecture:** Explicit compile-time backend selection (`NOVA_BANK_BACKEND=mock|remote`) with strict isolation — Remote Mode never falls back silently to Mock Mode.
-- **Clean Architecture & Riverpod (`^3.5.0`):** Pure Domain contracts (`User`, `BankAccount`, `BankTransaction`, `TransferReceipt`, `AdminDepositReceipt`, `Money`, `Result<T>`, `BankingFailure`) with zero Supabase or Hive SDK imports.
-- **Supabase Email Authentication:** Refresh-capable session restoration (`auth.getSession()`), narrow unrecoverable-session classification, and stale-response guards across Riverpod notifiers.
-- **PostgreSQL RLS & `SECURITY DEFINER` RPCs:** Zero direct client writes on financial tables; all balance mutations run inside atomic, `search_path = ''`, `postgres`-owned PostgreSQL RPCs.
-- **Canonical Idempotency:** UUID idempotency keys paired with SHA-256 canonical payload hashes and `pg_advisory_xact_lock` serialization prevent duplicate debits/credits under retries and reject key reuse with altered payloads.
-- **Exact Integer Minor-Unit Arithmetic (`Money`):** Safe integer minor units (`0` to `9007199254740991`, `0–4` fractional digits) with zero floating-point arithmetic.
-- **Transfer Privacy (Option A):** Remote transfer receipts omit the recipient's internal account UUID (`recipientAccountId == null`) and expose only the public account number (`NB-...`), while direct client `SELECT` on `public.transfers` is revoked.
-- **Trusted Out-of-Band Admin Authorization:** Database-controlled `public.user_roles` table (`REVOKE ALL` from `PUBLIC`, `anon`, `authenticated`), `FOR SHARE` row locking during `admin_deposit`, and zero trust in client-editable JWT metadata.
-- **Navy & Cyan Glassmorphic UI:** Custom `AppTheme.darkTheme` + `AppGlassTheme` (`ThemeExtension`), responsive down to `320px` width at `2.0x` text scale, with a shared Copy Account Number action on Dashboard and Account screens.
+<table>
+  <tr>
+    <td align="center">
+      <img src="pics/get%20started.png" alt="Nova Bank Get Started onboarding screen with dual virtual card artwork and language switcher" width="190" /><br />
+      <sub><b>Get Started (Onboarding)</b></sub>
+    </td>
+    <td align="center">
+      <img src="pics/get%20in%20page.png" alt="Nova Bank Authentication Choice screen with Sign In and Sign Up options" width="190" /><br />
+      <sub><b>Authentication Choice</b></sub>
+    </td>
+    <td align="center">
+      <img src="pics/Sign%20in%20page.png" alt="Nova Bank Sign In screen with email, password, and language selector" width="190" /><br />
+      <sub><b>Sign In</b></sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="pics/Home%20Dashboard.png" alt="Nova Bank Home Dashboard showing balance hero card, quick actions, and virtual card preview" width="185" /><br />
+      <sub><b>Home Dashboard</b></sub>
+    </td>
+    <td align="center">
+      <img src="pics/Cards%20page.png" alt="Nova Bank Virtual Cards horizontal swipeable carousel showing 1 of 2 cards and Create a New Card button" width="185" /><br />
+      <sub><b>Virtual Cards Carousel</b></sub>
+    </td>
+    <td align="center">
+      <img src="pics/Activity%20page.png" alt="Nova Bank Activity tab with floating capsule navigation bar" width="185" /><br />
+      <sub><b>Activity</b></sub>
+    </td>
+    <td align="center">
+      <img src="pics/Profile%20page.png" alt="Nova Bank Account Details tab with Copy Account ID and English/Arabic language selector" width="185" /><br />
+      <sub><b>Account &amp; Language</b></sub>
+    </td>
+  </tr>
+</table>
+
+> **Note on Current Screenshots:** Captured in **Mock Mode** (English LTR) on mobile viewport. Additional captures for Arabic RTL, populated Activity / Transfer review confirmation, Remote Mode (account provisioning &amp; Admin Deposit), and tablet/desktop `NavigationRail` layouts can be added in a future update.
 
 ---
 
 ## Architecture
 
-Nova Bank separates **Presentation**, **Application DI (Riverpod)**, **Domain Contracts**, and **Data Implementations**. In Remote Mode, read paths query RLS-enforced PostgREST views/tables directly, whereas every state-changing financial operation executes through a PostgreSQL `SECURITY DEFINER` RPC:
+Nova Bank organizes code into four explicit layers using `flutter_riverpod` (`^3.5.0`) as the sole dependency injection and state management mechanism:
+
+- **Domain (`lib/core/domain/`, `lib/core/errors/`):** Pure Dart entities (`User`, `BankAccount`, `BankTransaction`, `VirtualCard`, `TransferReceipt`, `AdminDepositReceipt`, `RegistrationResult`, `TransactionPagination`), `Money`, sealed `Result<T>` / `BankingFailure`, and four repository interfaces (`AuthRepository`, `AccountRepository`, `TransactionRepository`, `CardRepository`). Zero Flutter, Supabase, or Hive imports.
+- **Data (`lib/data/`):** Mock backend (`MockBankingApi`, `MockBankStore`, `Mock*Repository`) and Remote Supabase backend (`Supabase*DataSource`, `SupabaseConfig`, `SupabaseErrorMapper`, `Supabase*Repository`).
+- **Application Composition & State (`lib/app/`):** `AppInitializer`, `BackendMode`, `GoRouter` (`app_router.dart`, `auth_navigation_notifier.dart`), and Riverpod providers/notifiers (`banking_providers.dart`, `dashboard_providers.dart`, `CardsNotifier`, `ActiveAccountsNotifier`, `OnboardingNotifier`, `AppLocaleNotifier`).
+- **Presentation (`lib/presentation/`, `lib/l10n/`):** Screens, extracted tab views (`HomeTabView`, `CardsTabView`, `ActivityTabView`, `AccountTabView`), extracted dialogs, responsive layout helpers, reusable widgets, failure message mapper, and EN/AR localization.
+
+> **Design Note:** Riverpod notifiers and screen coordination callbacks invoke repository interfaces directly; there is no separate Use Case / Interactor layer and no `get_it` / `injectable` container.
 
 ```mermaid
 flowchart TD
-    UI["Presentation Layer\n(Screens, Widgets, Failure Mapper, Clipboard Helper)"] --> Providers["Application DI & State\n(Riverpod: banking_providers & dashboard_providers)"]
-    Providers --> Domain["Domain Layer (Pure Dart)\n(Entities, Money, Result/BankingFailure, Repository Interfaces)"]
+    UI["Presentation Layer\n(Screens, TabViews, Dialogs, Widgets, Failure Mapper)"] --> Router["GoRouter Navigation\n(appRouterProvider, resolveAppRedirect)"]
+    UI --> State["Riverpod State & DI (Sole DI / State Layer)\n(banking_providers, dashboard_providers,\nCardsNotifier, ActiveAccountsNotifier,\nAuthNavigationNotifier, OnboardingNotifier, AppLocaleNotifier)"]
+    Router --> State
+    State --> Domain["Domain Layer (Pure Dart)\n(Entities incl. VirtualCard, Money, Result/BankingFailure,\nAuthRepository, AccountRepository, TransactionRepository, CardRepository)"]
 
-    MockRepo["Mock Repositories\n(MockAuth / MockAccount / MockTransaction)"] --> Domain
+    MockRepo["Mock Repositories\n(MockAuth / MockAccount / MockTransaction / MockCard)"] --> Domain
     MockRepo --> MockApi["MockBankingApi + MockBankStore\n(Local Hive Box: mock_bank_state)"]
 
-    RemoteRepo["Supabase Repositories\n(SupabaseAuth / SupabaseAccount / SupabaseTransaction)"] --> Domain
-    RemoteRepo --> RemoteDS["Supabase DataSources + SupabaseErrorMapper"]
+    RemoteRepo["Supabase Repositories\n(SupabaseAuth / SupabaseAccount / SupabaseTransaction / SupabaseCard)"] --> Domain
+    RemoteRepo --> RemoteDS["Supabase DataSources + SupabaseConfig + SupabaseErrorMapper"]
     RemoteDS --> SupaAuth["Supabase Auth (GoTrue)\n(SignUp, SignIn, SignOut, getSession Refresh)"]
-    RemoteDS --> PostgREST["PostgREST RLS-Enforced Reads\n(public.bank_accounts, public.transactions)"]
-    RemoteDS --> RPCs["PostgreSQL SECURITY DEFINER RPCs\n(provision_primary_account, is_current_user_admin,\nadmin_deposit, withdraw_funds, transfer_funds)"]
+    RemoteDS --> PostgREST["PostgREST RLS-Enforced Reads\n(public.bank_accounts, public.transactions, public.virtual_cards)"]
+    RemoteDS --> RPCs["PostgreSQL SECURITY DEFINER RPCs (7 RPCs)\n(provision_primary_account, is_current_user_admin,\nadmin_deposit, withdraw_funds, transfer_funds,\ncreate_virtual_card, set_virtual_card_status)"]
     PostgREST --> PG["PostgreSQL Database\n(RLS, CHECK Constraints, Advisory Locks, Idempotency)"]
     RPCs --> PG
 ```
 
 ---
 
-## Backend Modes (Mock vs. Remote)
+## Backend Modes (Mock vs. Remote) & Release Safety
 
 Backend selection is controlled via `--dart-define=NOVA_BANK_BACKEND=mock|remote` in `lib/app/backend_mode.dart` and initialized once at startup in `lib/app/app_initializer.dart`:
 
-| Capability | Mock Mode (`NOVA_BANK_BACKEND=mock`, default) | Remote Mode (`NOVA_BANK_BACKEND=remote`) |
+| Capability | Mock Mode (`NOVA_BANK_BACKEND=mock`, debug/profile default) | Remote Mode (`NOVA_BANK_BACKEND=remote`) |
 | :--- | :--- | :--- |
 | **Persistence** | Local Hive box (`mock_bank_state`) | Supabase Auth + PostgreSQL |
 | **External Dependencies** | None (works 100% offline) | Local or hosted Supabase instance |
-| **Account Provisioning** | Auto-created on registration (`USD 5,000.00` demo balance) | Explicit `provision_primary_account` RPC (`USD 0.00`) |
+| **Primary Account & Default Card** | Auto-created on registration (`USD 5,000.00`); default card lazily ensured on read | Explicit `provision_primary_account` RPC (`USD 0.00` + atomic default card creation) |
 | **Deposits** | Simulated self-deposit enabled for demo | Restricted to database-verified Admins (`admin_deposit` RPC) |
-| **Startup Failure Behavior** | Throws `StateError` → renders `StartupErrorApp` | Validates `SupabaseConfig` eagerly → renders `StartupErrorApp` (never falls back to Mock) |
+| **Virtual Cards** | Up to 5 non-closed custom cards + freeze/unfreeze + demo CVV | Enforced via `create_virtual_card` & `set_virtual_card_status` RPCs |
+| **Startup Failure Behavior** | Throws `StateError` -> renders `StartupErrorApp` | Validates `SupabaseConfig` eagerly -> renders `StartupErrorApp` (never falls back to Mock) |
+| **Release Build Availability** | **Prohibited** (`kReleaseMode` throws `StateError` / `ArgumentError`) | **Required** (`NOVA_BANK_BACKEND=remote` mandatory) |
 
-### Release-Mode Configuration Safety (`SupabaseConfig`)
+### Release-Mode Safety (`AppBackendConfig`, `SupabaseConfig`, `formatStartupError`, Android Manifest)
 
-`lib/data/remote/supabase/supabase_config.dart` enforces strict startup validation when `requireHttps == kReleaseMode` (`true` in release builds):
-
-- Requires an `https://` scheme for remote endpoints.
-- Rejects local/non-routable development hosts over both `http` and `https` using canonical byte-level IP parsing (`Uri.parseIPv4Address` / `Uri.parseIPv6Address`) and hostname normalization: `localhost` (including trailing-dot forms like `localhost.`), `127.0.0.0/8`, `0.0.0.0`, `::`, `::1`, IPv4-mapped IPv6 local equivalents (`::ffff:127.0.0.1`, etc.), and Android emulator host `10.0.2.2`.
-- Actively rejects embedded `sb_secret_` keys and legacy JWTs containing `role == "service_role"`, redacting sensitive values (`[REDACTED]`) from error output.
+- **Mock Mode Prohibited in Release Builds:** Both `AppBackendConfig.fromEnvironment` (`lib/app/backend_mode.dart`) and `AppInitializer.initialize` (`lib/app/app_initializer.dart`) reject unset or `mock` values when `kReleaseMode == true`, preventing accidental Mock-mode release binaries.
+- **Strict `SupabaseConfig` Validation (`lib/data/remote/supabase/supabase_config.dart`):** When `requireHttps == kReleaseMode` (`true` in release builds):
+  - Requires an `https://` scheme for remote endpoints.
+  - Rejects local/non-routable development hosts over both `http` and `https` using canonical byte-level IP parsing (`Uri.parseIPv4Address` / `Uri.parseIPv6Address`) and hostname normalization: `localhost` (including trailing-dot forms such as `localhost.`), `127.0.0.0/8`, `0.0.0.0`, `::`, `::1`, IPv4-mapped IPv6 local equivalents (`::ffff:127.0.0.1`, etc.), and Android emulator host `10.0.2.2`.
+  - Actively rejects embedded `sb_secret_` keys and legacy JWTs containing `role == "service_role"`, redacting sensitive values (`[REDACTED]`) from error output.
+- **Sanitized Release Startup Errors (`lib/main.dart`):** `formatStartupError` displays actionable `ArgumentError` / `StateError` diagnostics in Debug/Profile builds, while in Release builds it returns only a localized generic startup error message in `StartupErrorApp` so URLs, keys, and stack details never appear in release UI.
+- **Android Manifest Hardening (`android/app/src/main/AndroidManifest.xml`):** Configures `android:allowBackup="false"` and `android:usesCleartextTraffic="false"`.
 
 ---
 
-## Authentication and Session Handling
+## Authentication, Onboarding & Routing
 
-- **Registration & Email Confirmation:** `SupabaseAuthRepository.register()` returns a sealed `RegistrationResult` (`RegistrationAuthenticated` when a session is issued immediately, or `RegistrationConfirmationRequired` when email confirmation is enabled without enumerating existing accounts). Local development (`supabase/config.jsonc`) sets `enable_confirmations: false` for frictionless local testing.
-- **Login & Logout:** Delegates to GoTrue `signInWithPassword` / `signOut`; passwords and session tokens never cross into Domain entities or logs.
+### First-Launch & Navigation Flow
+
+- **First Launch:** Persisted onboarding completion (`SharedPreferencesOnboardingStorage` via `onboardingProvider` in `lib/app/providers/onboarding_provider.dart`) routes first-time users through **Get Started** (`/get-started`) -> **Authentication Choice** (`/auth`) -> **Sign In** (`/login`) or **Sign Up** (`/register`).
+- **Declarative `GoRouter` Guards (`lib/app/router/app_router.dart`):** `appRouterProvider` listens to `authNavigationProvider` and `onboardingProvider`. Pure function `resolveAppRedirect` guarantees one-hop redirect convergence (blocking `/dashboard` while unauthenticated, redirecting authenticated users away from auth/onboarding routes, and serving `RouteNotFoundScreen` for unknown routes).
+
+### Session Handling, Remote Sign-Out Cleanup & Stale Response Protection
+
+- **Registration & Email Confirmation:** `SupabaseAuthRepository.register()` returns a sealed `RegistrationResult` (`RegistrationAuthenticated` when a session is issued immediately, or `RegistrationConfirmationRequired` when email confirmation is enabled without enumerating existing accounts). Local development (`supabase/config.jsonc`) sets `enable_confirmations: false` for local testing.
 - **Session Restoration:** `SupabaseAuthDataSource.getCurrentUser()` awaits `_client.auth.getSession()`, allowing GoTrue to refresh expired-but-refreshable persisted sessions on restart. Only explicit unrecoverable session/refresh codes (`refresh_token_not_found`, `refresh_token_already_used`, `invalid_refresh_token`, `invalid_grant`, `session_expired`, `session_not_found`, `bad_jwt`, or refresh-specific `validation_failed`) return `null`; transient network, socket, timeout, HTTP `404`/`408`/`429`/`5xx`, and API-key `401`/`403` errors propagate cleanly to the UI.
-- **Stale Async Response Protection:** `AccountDashboardNotifier`, `TransactionHistoryNotifier`, and `AdminCapabilityNotifier` guard every async write with monotonic `_requestId` counters and `authSessionEpochProvider` (bumped on login/registration), plus explicit `.clear()` calls on logout or `UnauthenticatedFailure`, preventing late responses from a prior user session from overwriting newer state.
+- **Explicit Remote Sign-Out Cleanup (`lib/app/router/auth_navigation_notifier.dart`):** When `RemoteAuthSessionEvent.signedOut` arrives while authenticated, `AuthNavigationNotifier` explicitly checks `.exists` and calls `.clear()` on `transactionHistoryProvider`, `cardsProvider`, `activeAccountsProvider`, `accountDashboardProvider`, and `adminCapabilityProvider`.
+- **Stale Async & Concurrency Protection:** `AccountDashboardNotifier`, `TransactionHistoryNotifier`, and `AdminCapabilityNotifier` guard async writes with monotonic `_requestId` counters and `authSessionEpochProvider` (bumped on login/registration). `CardsNotifier` (`lib/app/providers/card_providers.dart`) separates `_lifecycleGeneration`, `_readRequestId`, and `_mutationRevision` and tracks per-card status updates via unmodifiable `Set<String> updatingCardIds`, discarding stale reads across sign-out or committed mutations while preserving in-flight flags across refreshes.
 
 ---
 
-## Database and Financial Security
+## Database, RLS & Virtual Cards Security
 
 ### Schema & Row Level Security
 
-Seven additive migrations in `supabase/migrations/` define and harden six `public` tables — **all with RLS enabled**:
+Nine additive migrations in `supabase/migrations/` define and harden **seven `public` tables** — all with RLS enabled:
 
 | Table | Purpose | Direct Client Access (`authenticated`) |
 | :--- | :--- | :--- |
@@ -118,22 +174,31 @@ Seven additive migrations in `supabase/migrations/` define and harden six `publi
 | `public.transfers` | Parent transfer records linking two ledger legs (`sender_account_id <> recipient_account_id`) | **Revoked** (`REVOKE ALL` from `PUBLIC`, `anon`, `authenticated`) for Option A counterparty UUID privacy |
 | `public.user_roles` | Trusted database-controlled Admin role assignments (`role IN ('admin')`) | **Revoked** (`REVOKE ALL` from `PUBLIC`, `anon`, `authenticated`) |
 | `public.idempotency_keys` | Durable per-`(user_id, operation, idempotency_key)` SHA-256 request hashes & cached responses | **Revoked** (`REVOKE ALL` from `PUBLIC`, `anon`, `authenticated`) |
+| `public.virtual_cards` | Demo virtual cards (`default` + up to 5 non-closed `custom` cards; `NV-DEMO-XXXX-XXXX`, no CVV column) | `SELECT` own cards linked to own `bank_accounts` via `virtual_cards_select_own` (no direct `INSERT`/`UPDATE`/`DELETE`) |
 
-### Financial RPCs (`SECURITY DEFINER`, `OWNER TO postgres`, `SET search_path = ''`)
+### `SECURITY DEFINER` RPCs (`OWNER TO postgres`, `SET search_path = ''`)
 
-All financial mutations are granted `EXECUTE` to `authenticated` only (revoked from `PUBLIC` and `anon`):
+All state-changing database operations are granted `EXECUTE` to `authenticated` only (revoked from `PUBLIC` and `anon`):
 
-- **`public.provision_primary_account(p_currency_code text)`:** Idempotently creates the caller's primary active `USD` account with a unique `NB-...` public account number.
+- **`public.provision_primary_account(p_currency_code text)`:** Idempotently creates the caller's primary active `USD` account (`NB-...`) and atomically provisions their single pre-created `default` virtual card via `_ensure_default_virtual_card`.
 - **`public.is_current_user_admin()`:** Server-derived Admin capability check against `public.user_roles`.
 - **`public.admin_deposit(p_target_account_number, p_amount_minor_units, p_currency_code, p_idempotency_key, p_description)`:** Locks the caller's Admin role row (`FOR SHARE`), locks the target active account (`FOR UPDATE`), checks safe-integer balance overflow, credits balance, inserts a `deposit` ledger entry attributed to `performed_by_user_id`, and returns `AdminDepositReceipt`.
 - **`public.withdraw_funds(p_amount_minor_units, p_currency_code, p_idempotency_key, p_account_id, p_description)`:** Verifies account ownership (`owner_user_id = auth.uid()`), enforces active status and sufficient balance (returning available minor units in SQL `HINT` on `P0001`), debits atomically, and writes a `withdrawal` ledger row.
 - **`public.transfer_funds(p_recipient_account_number, p_amount_minor_units, p_currency_code, p_idempotency_key, p_sender_account_id, p_description)`:** Resolves recipient by public `NB-...` number, rejects self-transfer (`23505` / `self_transfer`), locks both accounts in deterministic ascending internal UUID order (`FOR UPDATE`) to prevent deadlocks, writes one `public.transfers` row and two `public.transactions` legs (`transfer_debit` and `transfer_credit`) sharing the same `transfer_id`, and returns an **Option A** receipt (`recipientAccountId == null`, `recipientAccountNumber` populated).
+- **`public.create_virtual_card(p_account_id, p_cardholder_name, p_idempotency_key)`:** Verifies active owned account, trims Unicode whitespace and validates a 2–64 character cardholder name without control/zero-width characters, serializes per-user creation with `pg_advisory_xact_lock`, enforces the maximum of 5 non-closed (`active` or `frozen`) custom cards, generates a unique `NV-DEMO-XXXX-XXXX` identifier, and records idempotency atomically.
+- **`public.set_virtual_card_status(p_card_id, p_status, p_idempotency_key)`:** Verifies owned card and linked account via `FOR UPDATE OF vc`, rejects `closed` cards, applies idempotent `active` <-> `frozen` status transitions, and persists the SHA-256 idempotency record.
 
-### Idempotency & Monetary Arithmetic
+### Virtual Cards Demo-Only Security Boundaries
 
-- Each financial mutation RPC (`admin_deposit`, `withdraw_funds`, `transfer_funds`) uses an idempotency key and canonical SHA-256 payload hash, serialized through `pg_advisory_xact_lock`. Replaying the same key with the same payload returns the original stored receipt without executing the mutation again; reusing the same key with a different payload is rejected (`23505` / `idempotency_key_reused`).
-- Flutter dialogs generate a UUID v4 idempotency key per open dialog (`IdempotencyKeyGenerator`) and reuse it on retry.
-- `Money` stores integer minor units (`bigint` in PostgreSQL, `int` in Dart) bounded to `9007199254740991` with `0–4` fractional digits (`USD` / `2` fractional digits enforced by Remote RPCs).
+- **Strictly Demonstrative (Non-Payment):** Virtual cards are simulated UI/database records using synthetic `NV-DEMO-XXXX-XXXX` identifiers. They are **not** real Visa/Mastercard PANs and cannot authorize, settle, or process payments.
+- **No Persisted CVV:** `public.virtual_cards` has **no CVV column**. Plaintext CVVs are never stored in PostgreSQL or returned by PostgREST/RPC payloads; the display-only 3-digit demo CVV is derived deterministically client-side in `VirtualCard` (`lib/core/domain/entities/virtual_card.dart`).
+- **Auto-Masking Details:** Revealed card numbers and demo CVVs inside `CardsTabView` automatically reset to masked state when swiping to another card, creating a new card, or switching away from the Cards tab.
+
+### Idempotency & Local vs. Cloud Deployment Status
+
+- All five mutating RPCs (`admin_deposit`, `withdraw_funds`, `transfer_funds`, `create_virtual_card`, `set_virtual_card_status`) enforce canonical SHA-256 payload hashing and `pg_advisory_xact_lock` serialization in `public.idempotency_keys` (replays return cached responses; key reuse with different payloads raises `23505` / `idempotency_key_reused`; failed calls roll back without storing an idempotency row).
+- Flutter financial and card creation dialogs (`AmountDialog`, `TransferDialog`, `AdminDepositDialog`, `CreateCardDialog`) allocate a UUID v4 idempotency key in `initState()`, reuse it on transient failure retry, and rotate it on input edit after failure. *(Each Freeze/Unfreeze tap generates a fresh UUID v4; server-side requests targeting the card's already-current status are handled as safe no-op operations, while retries using the same idempotency key replay the original response.)*
+- **Local Verification vs. Hosted Cloud Deployment:** All **9 migrations** (including both Virtual Cards migrations `20261203003000_create_virtual_cards.sql` and `20261203010000_create_set_virtual_card_status_rpc.sql`) and all **4 pgTAP suites** have been applied and verified on the **local** Supabase Docker stack (`127.0.0.1:55321` / `55322`). Hosted **Supabase Cloud deployment** of the Virtual Cards migrations is a separate, explicit operational step and has **not** been executed from this repository.
 
 ---
 
@@ -157,99 +222,157 @@ ON CONFLICT (user_id, role) DO NOTHING;
 
 ---
 
+## Localization & Responsive Design
+
+### Bilingual Localization (English LTR & Arabic RTL)
+
+- **ARB Workflow (`l10n.yaml`):** `lib/l10n/app_en.arb` (template) and `lib/l10n/app_ar.arb` generate `lib/l10n/generated/app_localizations*.dart`.
+- **Live Language Switching & Persistence:** `LocaleSelectorChips` (on onboarding/auth screens) and the Account tab language selector switch between `en` (`TextDirection.ltr`) and `ar` (`TextDirection.rtl`) live without recreating `GoRouter`, persisted via `SharedPreferencesLocaleStorage` (`lib/app/providers/locale_provider.dart`).
+- **Directionality Pinning:** Monetary amounts, public `NB-...` account numbers, and synthetic `NV-DEMO-XXXX-XXXX` card identifiers stay pinned LTR inside Arabic RTL layouts.
+
+### Responsive Multi-Viewport Layout (`lib/presentation/layout/`)
+
+`ResponsiveBreakpoints` (`lib/presentation/layout/breakpoints.dart`) defines four Material 3 viewport bands paired with `ResponsiveContentLayout` and `ResponsiveDialogContent` (`lib/presentation/layout/responsive_content.dart`):
+
+| Viewport Band | Width Threshold | Navigation Chrome | Content Max Width | Layout Highlights |
+| :--- | :--- | :--- | :--- | :--- |
+| **`compact`** | `< 600px` | `FloatingCapsuleNavBar` (4 tabs) | Unconstrained (`infinity`) | Single-column scroll view; header logout icon |
+| **`medium`** | `600–839px` | `NavigationRail` (`72px`, selected label) | `720px` | Desktop header refresh button; centered content |
+| **`expanded`** | `840–1199px` | `NavigationRail` (`88px`, all labels + logout) | `900px` | Two-column Home layout when inner width >= `680px` |
+| **`large`** | `>= 1200px` | `NavigationRail` (`88px`, all labels + logout) | `1040px` | Two-column Home layout + desktop refresh actions |
+
+Layouts and financial/card dialogs are verified down to `320px` width and `480x320` landscape at `2.0x` text scaling.
+
+---
+
 ## Technology Stack
 
 | Layer | Technology / Package | Version |
 | :--- | :--- | :--- |
 | **Framework & Language** | Flutter / Dart | Flutter `3.50.0` (stable), Dart SDK `^3.11.1` |
 | **State Management & DI** | `flutter_riverpod` | `^3.5.0` |
+| **Routing & Navigation** | `go_router` | `^18.1.4` |
 | **Remote Backend SDK** | `supabase_flutter` (`gotrue 2.27.3`, `postgrest 2.9.1`) | `^2.18.3` |
-| **Database & SQL Testing** | PostgreSQL (via Supabase CLI) + pgTAP | Local Supabase stack |
-| **Mock Persistence** | `hive`, `hive_flutter` | `^2.2.3`, `^1.1.0` |
-| **UI & Styling** | `material_ui`, `cupertino_icons` | `^1.1.0`, `^1.0.8` |
-| **Hashing (Mock Mode)** | `crypto` | `^3.0.3` |
-| **Linting & Testing** | `flutter_lints`, `flutter_test` | `^6.0.0` |
+| **Database & SQL Testing** | PostgreSQL (via Supabase CLI) + pgTAP | 9 migrations, 4 pgTAP suites |
+| **Localization & Preferences** | `flutter_localizations` (SDK), `intl`, `shared_preferences` | SDK, `^0.20.2`, `^2.5.6` |
+| **Mock Persistence & Hashing** | `hive`, `hive_flutter`, `crypto` | `^2.2.3`, `^1.1.0`, `^3.0.3` |
+| **UI Framework** | `material_ui` | `^1.1.0` |
+| **Static Analysis, Testing & CI** | `flutter_lints`, `flutter_test` (SDK), GitHub Actions | `^6.0.0`, `.github/workflows/ci.yml` |
 
 ---
 
 ## Project Structure
 
 ```text
+.github/workflows/ci.yml                        # GitHub Actions: format, analyze & test on Flutter 3.50.0
+analysis_options.yaml                           # flutter_lints + strict-casts & 5 safety lints
+l10n.yaml                                       # ARB localization generation config
+
 lib/
-├── main.dart                                   # Entry point, ProviderScope overrides & StartupErrorApp
+├── main.dart                                   # Entry point, ProviderScope overrides & sanitized StartupErrorApp
 ├── app/
-│   ├── app.dart                                # NovaBankApp MaterialApp & AppTheme
-│   ├── app_initializer.dart                    # Mutually exclusive Mock (Hive) vs. Remote (Supabase) boot
-│   ├── backend_mode.dart                       # BackendMode & AppBackendConfig (--dart-define)
-│   └── providers/
-│       ├── banking_providers.dart              # Client, DataSource & Repository DI providers
-│       └── dashboard_providers.dart            # Account, Transaction pagination & AdminCapability notifiers
+│   ├── app.dart                                # NovaBankApp MaterialApp.router (GoRouter + AppLocaleNotifier)
+│   ├── app_initializer.dart                    # Mutually exclusive Mock (Hive) vs. Remote (Supabase) boot + release checks
+│   ├── backend_mode.dart                       # BackendMode & AppBackendConfig (--dart-define + release enforcement)
+│   ├── providers/
+│   │   ├── banking_providers.dart              # Client, DataSource & Repository DI providers (4 repositories)
+│   │   ├── card_providers.dart                 # CardsNotifier & ActiveAccountsNotifier (concurrency & lifecycle guards)
+│   │   ├── dashboard_providers.dart            # Account, Transaction pagination & AdminCapability notifiers
+│   │   ├── locale_provider.dart                # EN/AR locale state & SharedPreferences storage
+│   │   └── onboarding_provider.dart            # First-launch onboarding persistence
+│   └── router/
+│       ├── app_router.dart                     # GoRouter configuration & resolveAppRedirect guards
+│       ├── app_routes.dart                     # Typed route paths and names
+│       └── auth_navigation_notifier.dart       # Auth route state sync & explicit Remote sign-out cleanup
 ├── core/
 │   ├── constants/                              # AppConstants
-│   ├── domain/                                 # Money, CurrencyMetadata, entities/, repositories/
+│   ├── domain/
+│   │   ├── currency_metadata.dart & money.dart # Exact minor-unit Money arithmetic
+│   │   ├── entities/                           # User, BankAccount, BankTransaction, VirtualCard, Receipts, etc.
+│   │   └── repositories/                       # AuthRepository, AccountRepository, TransactionRepository, CardRepository
 │   ├── errors/                                 # Sealed Result<T> & BankingFailure hierarchy
-│   ├── theme/                                  # AppColors, AppTextStyles, AppGlassTheme, AppTheme
+│   ├── theme/                                  # AppColors (Nova Premium palette), AppTextStyles, AppGlassTheme, AppTheme
 │   └── utils/                                  # Validators, IdempotencyKeyGenerator, AccountIdGenerator, HashHelper
 ├── data/
 │   ├── mock_backend/                           # MockBankingApi, MockBankStore, MockBankConfig
 │   ├── remote/
-│   │   ├── datasources/                        # SupabaseAuth / SupabaseAccount / SupabaseTransaction DataSources
-│   │   └── supabase/                           # SupabaseConfig & SupabaseErrorMapper
-│   └── repositories/                           # Mock*Repository & Supabase*Repository implementations
+│   │   ├── datasources/                        # Supabase Auth, Account, Transaction & Card DataSources
+│   │   └── supabase/                           # SupabaseConfig (HTTPS/host/key checks) & SupabaseErrorMapper
+│   └── repositories/                           # Mock* & Supabase* implementations for all 4 repositories
+├── l10n/                                       # app_en.arb, app_ar.arb, l10n.dart & generated localizations
 └── presentation/
+    ├── layout/                                 # ResponsiveBreakpoints, ResponsiveContentLayout, ResponsiveDialogContent
     ├── screens/
-    │   ├── splash/                             # SplashScreen (session check & routing)
-    │   ├── auth/                               # LoginScreen, RegisterScreen
-    │   └── home/                               # DashboardScreen, ActivityTabView, AccountTabView
+    │   ├── splash/                             # SplashScreen
+    │   ├── onboarding/                         # GetStartedScreen
+    │   ├── auth/                               # AuthChoiceScreen, LoginScreen, RegisterScreen
+    │   ├── not_found/                          # RouteNotFoundScreen
+    │   └── home/
+    │       ├── dashboard_screen.dart           # 4-tab Dashboard shell (NavigationRail / FloatingCapsuleNavBar)
+    │       ├── home_tab_view.dart              # Balance hero, quick actions, Cards preview, recent transactions
+    │       ├── cards_tab_view.dart             # Horizontal Virtual Cards PageView carousel & actions menu
+    │       ├── activity_tab_view.dart          # Keyset-paginated Activity ledger
+    │       ├── account_tab_view.dart           # Account details, provisioning & language switcher
+    │       └── dialogs/                        # AmountDialog, TransferDialog, AdminDepositDialog, CreateCardDialog
     ├── utils/                                  # BankingFailureMessageMapper, clipboard_helper.dart
-    └── widgets/                                # BalanceHeroCard, ActionTileButton, TransactionListTile, GlassContainer, etc.
+    └── widgets/                                # BalanceHeroCard, VirtualCardDisplay, NovaCardArtwork, FloatingCapsuleNavBar, etc.
 
 supabase/
 ├── config.jsonc                                # Local Supabase stack config (API 55321, DB 55322, Studio 55323)
-├── migrations/
+├── migrations/                                 # 9 additive SQL migrations
 │   ├── 20261125164000_create_core_banking_schema.sql
 │   ├── 20261125164500_create_auth_user_profile_trigger.sql
 │   ├── 20261125170200_harden_profile_username_normalization.sql
 │   ├── 20261125171000_enable_banking_rls_and_privileges.sql
 │   ├── 20261125212200_create_provision_primary_account_rpc.sql
 │   ├── 20261126165500_create_financial_operations_rpcs.sql
-│   └── 20261126190500_revoke_direct_transfers_select.sql
-└── tests/database/
-    ├── rls_security.test.sql                   # Table RLS, grants, transfers privacy & signup trigger tests
-    ├── provision_primary_account.test.sql      # Primary account provisioning RPC tests
-    └── financial_operations.test.sql           # Admin auth, deposit, withdraw, transfer & idempotency tests
+│   ├── 20261126190500_revoke_direct_transfers_select.sql
+│   ├── 20261203003000_create_virtual_cards.sql
+│   └── 20261203010000_create_set_virtual_card_status_rpc.sql
+└── tests/database/                             # 4 pgTAP suites
+    ├── rls_security.test.sql
+    ├── provision_primary_account.test.sql
+    ├── financial_operations.test.sql
+    └── virtual_cards.test.sql
 
-test/                                           # 41 Dart test files
-├── app/                                        # Initializer, banking & dashboard provider tests
-├── core/                                       # Domain entities, Money, errors, theme & utils tests
+test/                                           # 52 Dart test files
+├── app/                                        # AppInitializer, banking/dashboard/card providers & GoRouter tests
+├── core/                                       # Domain entities (incl. VirtualCard), Money, errors, theme & utils tests
 ├── data/                                       # Mock backend, remote datasources, config, error mapper & repo tests
-├── integration/local_supabase_e2e_test.dart    # Opt-in live Local Supabase E2E suite + URL guard tests
-├── presentation/                               # Widget primitives, tab views, failure mapper & Remote UI tests
-└── widget_test.dart                            # App Shell & end-to-end Mock widget tests
+├── integration/local_supabase_e2e_test.dart    # Opt-in live Local Supabase E2E tests + URL guard tests
+├── l10n/                                       # EN LTR & AR RTL localization + SharedPreferences persistence tests
+├── presentation/                               # Onboarding/auth, UX flows, responsive viewports, Cards & Remote dashboard tests
+└── widget_test.dart                            # End-to-end Mock app shell & dialog tests
 ```
 
 ---
 
-## Getting Started (Windows PowerShell)
+## Getting Started
 
 ### Prerequisites
 
-- **Flutter SDK** (`3.50.0` / Dart `^3.11.1`)
-- **Docker Desktop** & **Node.js** (required only for Local Supabase Remote Mode, pgTAP, and live E2E tests)
+- **Flutter SDK** `3.50.0` (Dart SDK `^3.11.1`)
+- **Docker Desktop** & **Node.js** *(required only for Local Supabase Remote Mode, pgTAP SQL tests, and live E2E tests)*
 
-### 1. Install Dependencies
+### 1. Install Dependencies & Localization Codegen
 
 ```powershell
 flutter pub get
 ```
 
-### 2. Run in Default Mock Mode (No Docker / Supabase Required)
+Generated localization files under `lib/l10n/generated/` are committed. Whenever you modify `lib/l10n/app_en.arb` or `lib/l10n/app_ar.arb`, regenerate them with:
+
+```powershell
+flutter gen-l10n
+```
+
+### 2. Run in Default Mock Mode (Offline — No Docker / Supabase Required)
 
 ```powershell
 flutter run
 ```
 
-In Mock Mode, register any account to receive a pre-seeded `USD 5,000.00` checking account and test deposits, withdrawals, and transfers to demo recipient `NB-100001`.
+In Mock Mode, complete the **Get Started -> Auth Choice** onboarding flow and register any account to receive a pre-seeded `USD 5,000.00` checking account, an auto-created default virtual card, custom virtual card creation (up to 5 non-closed cards), freeze/unfreeze controls, simulated deposits/withdrawals, transfers to demo recipient `NB-100001`, and live English/Arabic switching.
 
 ### 3. Start Local Supabase & Apply Migrations (Remote Mode)
 
@@ -258,15 +381,21 @@ npx supabase start
 npx supabase migration up
 ```
 
-Retrieve your local **publishable** (public anon) key safely without hardcoding it in source files:
+`npx supabase migration up` applies all 9 migrations to your **local** Docker PostgreSQL database (`127.0.0.1:55322`). Deploying migrations to a hosted Supabase Cloud project is a separate, explicit step (`npx supabase db push`) and is **not** performed automatically.
+
+Retrieve your local **publishable** (public anon) key safely without placing it in source files:
 
 ```powershell
 npx supabase status
 ```
 
-Copy only the **Publishable key** (`sb_publishable_...`) and replace `YOUR_LOCAL_PUBLISHABLE_KEY` in the commands below with that value — **never** use or embed the `Secret` / `service_role` key in Flutter.
+Copy only the **Publishable key** (`sb_publishable_...`) and replace `YOUR_LOCAL_PUBLISHABLE_KEY` in the commands below — **never** embed a `Secret` / `service_role` key in Flutter code or build flags.
 
-### 4. Run in Remote Mode (Desktop / Web against Local Supabase)
+### 4. Run in Remote Mode against Local Supabase (Windows PowerShell)
+
+*(If using bash/zsh on macOS or Linux, replace trailing backticks `` ` `` with `\` or run on a single line.)*
+
+**Desktop / Web (`http://127.0.0.1:55321`):**
 
 ```powershell
 flutter run `
@@ -275,9 +404,9 @@ flutter run `
   "--dart-define=SUPABASE_ANON_KEY=YOUR_LOCAL_PUBLISHABLE_KEY"
 ```
 
-### 5. Run in Remote Mode on Android Emulator
+**Android Emulator (`http://10.0.2.2:55321`):**
 
-Android emulators reach the host machine's loopback interface via `10.0.2.2`:
+Android emulators reach the host machine's loopback interface via `10.0.2.2` during debug development:
 
 ```powershell
 flutter run `
@@ -286,64 +415,42 @@ flutter run `
   "--dart-define=SUPABASE_ANON_KEY=YOUR_LOCAL_PUBLISHABLE_KEY"
 ```
 
-> **Note:** Local Supabase (`supabase/config.jsonc`, `enable_confirmations: false`, HTTP loopback URLs) is strictly for local development and testing — it is **not** a production configuration. Release builds automatically reject local/non-routable hosts and non-HTTPS URLs.
+> **Note:** Local Supabase (`supabase/config.jsonc`, `enable_confirmations: false`, HTTP loopback URLs including `10.0.2.2`) is strictly for debug/local development.
+
+### 5. Release Build Configuration
+
+Release builds enforce `NOVA_BANK_BACKEND=remote`, an `https://` `SUPABASE_URL`, a non-local host, and a publishable `SUPABASE_ANON_KEY`:
+
+```powershell
+flutter build apk --release `
+  --dart-define=NOVA_BANK_BACKEND=remote `
+  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co `
+  "--dart-define=SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_KEY"
+```
 
 ---
 
-## Testing and Quality
+## Testing, Static Analysis & CI
 
-| Suite | Command (PowerShell) | Prerequisites | Verified Result |
+| Suite | Command | Prerequisites | Latest Verified Result |
 | :--- | :--- | :--- | :--- |
-| **Static Analysis** | `flutter analyze` | Flutter SDK | **0 issues** (verified on `b52cea8`) |
-| **Offline Flutter Suite** (41 test files: unit, domain, repos, providers, widgets, Remote UI, URL guard) | `flutter test --reporter compact` | Flutter SDK (offline) | **396 passed, 8 skipped** (verified on `b52cea8`; opt-in E2E skipped by default) |
-| **Opt-In Local Supabase E2E** (URL guard + 8 live Auth/RLS/RPC scenarios with UUID-scoped cleanup) | `flutter test --reporter compact --dart-define=NOVA_BANK_RUN_LOCAL_E2E=true test/integration/local_supabase_e2e_test.dart` | Local Supabase running (`127.0.0.1:55321`) + Docker (`supabase_db_NOVA_BANK`) | **10 passed, 0 residual rows** (previously verified on `2fec535`; no backend/E2E changes in `b52cea8`) |
-| **PostgreSQL pgTAP** (3 SQL test suites) | `npx supabase test db` | Local Supabase running (`127.0.0.1:55322`) | **159 tests passed** across 3 files (previously verified on `2fec535`; no SQL changes in `b52cea8`) |
-| **Formatting & Diff Hygiene** | `dart format --output=none --set-exit-if-changed lib test; git diff --check` | Dart / Git | Clean |
+| **Formatting Check** | `dart format --output=none --set-exit-if-changed .` | Dart SDK | Matches CI check (`0` unformatted files) |
+| **Static Analysis** | `flutter analyze` | Flutter SDK | **0 issues** (`strict-casts: true` + 5 lints in `analysis_options.yaml`) |
+| **Offline Flutter Suite** (`52` test files) | `flutter test --reporter compact` | Flutter SDK (offline) | **523 passed, 8 skipped, 0 failed** *(8 skipped = opt-in E2E below)* |
+| **PostgreSQL pgTAP** (`4` SQL suites) | `npx supabase test db` | Local Supabase running (`127.0.0.1:55322`) | **224 local assertions passed** *(includes 65 Virtual Cards assertions in `virtual_cards.test.sql`)* |
+| **Opt-In Local Supabase Dart E2E** | `flutter test --reporter compact --dart-define=NOVA_BANK_RUN_LOCAL_E2E=true test/integration/local_supabase_e2e_test.dart` | Local Supabase running (`127.0.0.1:55321`) | Covers Auth, Accounts, Transactions & Transfers *(see note below)* |
 
----
-
-## Screenshots
-
-<table>
-  <tr>
-    <td align="center">
-      <img src="pics/Splash%20Screen.png" alt="Nova Bank Splash Screen checking active session" width="220" /><br />
-      <sub><b>Splash Screen</b></sub>
-    </td>
-    <td align="center">
-      <img src="pics/Login%20Register.png" alt="Nova Bank Login Screen with frosted glass card" width="220" /><br />
-      <sub><b>Login</b></sub>
-    </td>
-    <td align="center">
-      <img src="pics/Dashboard.png" alt="Nova Bank Home Dashboard showing balance hero card and quick actions" width="220" /><br />
-      <sub><b>Home Dashboard</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="pics/Transfer.png" alt="Nova Bank Transfer dialog over Home Dashboard" width="220" /><br />
-      <sub><b>Transfer Dialog</b></sub>
-    </td>
-    <td align="center">
-      <img src="pics/Activity.png" alt="Nova Bank Activity tab showing chronological transaction history" width="220" /><br />
-      <sub><b>Activity History</b></sub>
-    </td>
-    <td align="center">
-      <img src="pics/Account.png" alt="Nova Bank Account Overview showing account details" width="220" /><br />
-      <sub><b>Account Overview</b></sub>
-    </td>
-  </tr>
-</table>
-
-> **Note:** These screenshots were captured in **Mock Mode** (simulated local ledger). **Remote Mode** additionally supports explicit primary account provisioning (`Create Primary Account`), server-derived **Admin Deposit**, and keyset-paginated Supabase transaction history.
+- **Virtual Cards Live Local Verification Note:** `test/integration/local_supabase_e2e_test.dart` currently automates Auth, Accounts, Transactions, and Transfers against local Supabase. Virtual Cards real HTTP/PostgREST verification (22/22 assertions) and live Android emulator multi-user Remote E2E testing were performed separately against the local Supabase stack and are not yet part of that Dart E2E file.
+- **GitHub Actions CI (`.github/workflows/ci.yml`):** Automatically runs `dart format --output=none --set-exit-if-changed .`, `flutter analyze`, and `flutter test --reporter compact` using Flutter `3.50.0` on every push and pull request.
 
 ---
 
 ## Limitations and Disclaimer
 
-- **Simulation Only:** Nova Bank does not perform real-money settlement, interbank transfers, or payment-network integration, and is not a licensed bank or regulated financial service.
-- **Mock Storage Limitations:** Mock Mode persists simulated state in local Hive storage (`mock_bank_state`) using unsalted SHA-256 (`HashHelper`) for local simulation only — it is **not** encrypted or suitable for production credentials or financial data.
-- **Local Supabase vs. Production:** Local Supabase settings (`enable_confirmations: false`, local Docker DB, HTTP loopback) are intended strictly for development. A real production deployment would additionally require hosted HTTPS Supabase with email confirmations enabled, MFA/step-up auth, rate limiting/fraud monitoring, immutable audit/archival controls, CI/CD pipelines, and formal security & regulatory compliance reviews.
+- **Simulation Only:** Nova Bank does not perform real-money settlement, interbank transfers, or card-network authorization, and is not a licensed bank or regulated financial service.
+- **Demo Virtual Cards Only:** Virtual cards (`NV-DEMO-XXXX-XXXX`) and their client-derived demo CVVs are synthetic placeholders and cannot be used for real-world payments or external merchants.
+- **Mock Storage Limitations:** Mock Mode persists simulated state in local Hive storage (`mock_bank_state`) using unsalted SHA-256 (`HashHelper`) for offline simulation only — it is **not** encrypted or intended for real credentials or financial data.
+- **Local Supabase vs. Hosted Production:** Local Supabase settings (`enable_confirmations: false`, local Docker DB, HTTP loopback) are strictly for development, and the Virtual Cards migrations remain local-verified until explicitly deployed to a hosted Supabase project. A real production rollout would additionally require hosted HTTPS Supabase with email confirmations enabled, MFA/step-up auth, rate limiting/fraud monitoring, immutable audit/archival controls, automated deployment/release pipelines, and formal security & regulatory compliance reviews.
 
 ---
 
