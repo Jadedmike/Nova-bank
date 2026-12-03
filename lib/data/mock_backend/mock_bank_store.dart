@@ -4,6 +4,7 @@ import 'package:hive/hive.dart';
 
 import '../../core/domain/currency_metadata.dart';
 import '../../core/domain/entities/bank_transaction.dart';
+import '../../core/domain/entities/virtual_card.dart';
 import '../../core/domain/money.dart';
 import 'mock_bank_config.dart';
 
@@ -398,7 +399,229 @@ class MockBankStore {
       }
     }
 
+    // Backward-compatible optional virtualCards section: existing v1 snapshots
+    // lacking this key remain untouched without altering snapshot shape.
+    if (normalized.containsKey('virtualCards')) {
+      final virtualCards = normalized['virtualCards'];
+      if (virtualCards is! Map<String, dynamic>) {
+        throw const MockBankStorageException('missing_or_invalid_virtualCards');
+      }
+      final seenDisplayNumbers = <String>{};
+      final defaultOwners = <String>{};
+      for (final entry in virtualCards.entries) {
+        if (entry.key.trim().isEmpty) {
+          throw MockBankStorageException(
+            'invalid_virtual_card_id',
+            cause: entry.key,
+          );
+        }
+        final record = entry.value;
+        if (record is! Map<String, dynamic>) {
+          throw MockBankStorageException(
+            'corrupted_virtualCards_entry',
+            cause: entry.key,
+          );
+        }
+        _validateVirtualCardRecord(
+          entry.key,
+          record,
+          users: users,
+          accounts: accounts,
+          seenDisplayNumbers: seenDisplayNumbers,
+          defaultOwners: defaultOwners,
+        );
+      }
+    }
+
     return normalized;
+  }
+
+  static void _validateVirtualCardRecord(
+    String cardKey,
+    Map<String, dynamic> record, {
+    required Map<String, dynamic> users,
+    required Map<String, dynamic> accounts,
+    required Set<String> seenDisplayNumbers,
+    required Set<String> defaultOwners,
+  }) {
+    if (record.containsKey('cvv') ||
+        record.containsKey('cvc') ||
+        record.containsKey('securityCode')) {
+      throw MockBankStorageException(
+        'forbidden_virtual_card_cvv',
+        cause: cardKey,
+      );
+    }
+
+    final id = _requireNonEmptyString(
+      record,
+      'id',
+      'invalid_virtual_card_record',
+      cardKey,
+    );
+    if (id != cardKey) {
+      throw MockBankStorageException(
+        'invalid_virtual_card_record',
+        cause: '$cardKey.id',
+      );
+    }
+
+    final ownerUserId = _requireNonEmptyString(
+      record,
+      'ownerUserId',
+      'invalid_virtual_card_record',
+      cardKey,
+    );
+    if (!users.containsKey(ownerUserId)) {
+      throw MockBankStorageException(
+        'orphan_virtual_card_owner',
+        cause: '$cardKey.ownerUserId',
+      );
+    }
+
+    final accountId = _requireNonEmptyString(
+      record,
+      'accountId',
+      'invalid_virtual_card_record',
+      cardKey,
+    );
+    final accountRecord = accounts[accountId] as Map<String, dynamic>?;
+    if (accountRecord == null || accountRecord['ownerUserId'] != ownerUserId) {
+      throw MockBankStorageException(
+        'orphan_virtual_card_account',
+        cause: '$cardKey.accountId',
+      );
+    }
+
+    final rawKind = _requireNonEmptyString(
+      record,
+      'cardKind',
+      'invalid_virtual_card_record',
+      cardKey,
+    );
+    final VirtualCardKind kind;
+    switch (rawKind) {
+      case 'default':
+        kind = VirtualCardKind.defaultCard;
+      case 'custom':
+        kind = VirtualCardKind.custom;
+      default:
+        throw MockBankStorageException(
+          'invalid_virtual_card_record',
+          cause: '$cardKey.cardKind',
+        );
+    }
+
+    final rawName = record['cardholderName'];
+    if (rawName != null && rawName is! String) {
+      throw MockBankStorageException(
+        'invalid_virtual_card_record',
+        cause: '$cardKey.cardholderName',
+      );
+    }
+
+    final displayNumber = _requireNonEmptyString(
+      record,
+      'displayNumber',
+      'invalid_virtual_card_record',
+      cardKey,
+    );
+    final last4 = _requireNonEmptyString(
+      record,
+      'last4',
+      'invalid_virtual_card_record',
+      cardKey,
+    );
+    final expiryMonth = record['expiryMonth'];
+    final expiryYear = record['expiryYear'];
+    if (expiryMonth is! int || expiryYear is! int) {
+      throw MockBankStorageException(
+        'invalid_virtual_card_record',
+        cause: '$cardKey.expiry',
+      );
+    }
+
+    final rawStatus = _requireNonEmptyString(
+      record,
+      'status',
+      'invalid_virtual_card_record',
+      cardKey,
+    );
+    final VirtualCardStatus status;
+    switch (rawStatus) {
+      case 'active':
+        status = VirtualCardStatus.active;
+      case 'frozen':
+        status = VirtualCardStatus.frozen;
+      case 'closed':
+        status = VirtualCardStatus.closed;
+      default:
+        throw MockBankStorageException(
+          'invalid_virtual_card_record',
+          cause: '$cardKey.status',
+        );
+    }
+
+    final createdAt = _requireTimestampIso(
+      record,
+      'invalid_virtual_card_record',
+      cardKey,
+    );
+    final updatedAtIso = record['updatedAtIso'];
+    final DateTime updatedAt;
+    if (updatedAtIso == null) {
+      updatedAt = createdAt;
+    } else if (updatedAtIso is String && updatedAtIso.trim().isNotEmpty) {
+      final parsed = DateTime.tryParse(updatedAtIso);
+      if (parsed == null) {
+        throw MockBankStorageException(
+          'invalid_virtual_card_record',
+          cause: '$cardKey.updatedAtIso',
+        );
+      }
+      updatedAt = parsed;
+    } else {
+      throw MockBankStorageException(
+        'invalid_virtual_card_record',
+        cause: '$cardKey.updatedAtIso',
+      );
+    }
+
+    try {
+      VirtualCard(
+        id: id,
+        ownerUserId: ownerUserId,
+        accountId: accountId,
+        kind: kind,
+        cardholderName: rawName as String?,
+        displayNumber: displayNumber,
+        last4: last4,
+        expiryMonth: expiryMonth,
+        expiryYear: expiryYear,
+        status: status,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+      );
+    } on ArgumentError catch (error) {
+      throw MockBankStorageException(
+        'invalid_virtual_card_record',
+        cause: '$cardKey:$error',
+      );
+    }
+
+    if (!seenDisplayNumbers.add(displayNumber)) {
+      throw MockBankStorageException(
+        'duplicate_virtual_card_number',
+        cause: cardKey,
+      );
+    }
+    if (kind == VirtualCardKind.defaultCard &&
+        !defaultOwners.add(ownerUserId)) {
+      throw MockBankStorageException(
+        'duplicate_default_virtual_card',
+        cause: ownerUserId,
+      );
+    }
   }
 
   static void _validateUserRecord(String userKey, Map<String, dynamic> record) {

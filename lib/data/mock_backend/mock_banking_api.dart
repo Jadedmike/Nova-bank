@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:hive/hive.dart';
 
 import '../../core/domain/currency_metadata.dart';
@@ -6,6 +8,7 @@ import '../../core/domain/entities/bank_transaction.dart';
 import '../../core/domain/entities/transaction_pagination.dart';
 import '../../core/domain/entities/transfer_receipt.dart';
 import '../../core/domain/entities/user.dart';
+import '../../core/domain/entities/virtual_card.dart';
 import '../../core/domain/money.dart';
 import '../../core/domain/repositories/transaction_repository.dart';
 import '../../core/errors/banking_failure.dart';
@@ -1238,6 +1241,445 @@ class MockBankingApi {
       ),
       createdAt: DateTime.parse(map['createdAtIso'] as String),
       description: map['description'] as String?,
+    );
+  }
+
+  static final Random _cardRandom = Random.secure();
+  static const int _maxCustomCardsPerUser = 5;
+  int _cardSequence = 0;
+
+  Map<String, dynamic> _getOrCreateVirtualCardsMap(Map<String, dynamic> state) {
+    final existing = state['virtualCards'];
+    if (existing is Map<String, dynamic>) {
+      return existing;
+    }
+    final created = <String, dynamic>{};
+    state['virtualCards'] = created;
+    return created;
+  }
+
+  String _nextUniqueVirtualCardId(Map<String, dynamic> virtualCards) {
+    for (var attempt = 0; attempt < _maxIdGenerationAttempts; attempt++) {
+      _cardSequence += 1;
+      final candidate = 'vc-${_clock().microsecondsSinceEpoch}-$_cardSequence';
+      if (!virtualCards.containsKey(candidate)) {
+        return candidate;
+      }
+    }
+    throw StateError('Unable to generate unique mock virtual card id.');
+  }
+
+  /// Returns all [VirtualCard] records owned by the currently authenticated
+  /// user, ordered deterministically by `createdAt ASC, id ASC`.
+  ///
+  /// Automatically ensures a single pre-created default virtual card exists
+  /// when the user has a bank account (including legacy v1 snapshots).
+  Future<Result<List<VirtualCard>>> getCards() {
+    return _guard<List<VirtualCard>>('get_cards', () async {
+      return _store.update<Result<List<VirtualCard>>>((state) {
+        final sessionUserId = _resolveAuthenticatedUserId(state);
+        if (sessionUserId == null) {
+          return (
+            nextState: null,
+            result: const Failure<List<VirtualCard>>(
+              UnauthenticatedFailure(code: 'session_required'),
+            ),
+          );
+        }
+
+        final primaryAccount = _findAccountByOwner(state, sessionUserId);
+        var mutated = false;
+        Map<String, dynamic> virtualCards =
+            state['virtualCards'] as Map<String, dynamic>? ??
+            const <String, dynamic>{};
+        if (primaryAccount != null) {
+          virtualCards = _getOrCreateVirtualCardsMap(state);
+          mutated = _ensureDefaultVirtualCardInState(
+            virtualCards: virtualCards,
+            ownerUserId: sessionUserId,
+            accountId: primaryAccount['id'] as String,
+            nowUtc: _clock().toUtc(),
+          );
+        }
+
+        final ownedCards =
+            virtualCards.values
+                .map((entry) => entry as Map<String, dynamic>)
+                .where((card) => card['ownerUserId'] == sessionUserId)
+                .map(_decodeVirtualCard)
+                .toList(growable: true)
+              ..sort((a, b) {
+                final timeCmp = a.createdAt.compareTo(b.createdAt);
+                if (timeCmp != 0) return timeCmp;
+                return a.id.compareTo(b.id);
+              });
+
+        return (
+          nextState: mutated ? state : null,
+          result: Success<List<VirtualCard>>(
+            List<VirtualCard>.unmodifiable(ownedCards),
+          ),
+        );
+      });
+    });
+  }
+
+  /// Creates a custom [VirtualCard] linked to an owned active bank account,
+  /// enforcing the 5 non-closed custom card limit and idempotent replay rules.
+  Future<Result<VirtualCard>> createCustomCard({
+    required String accountId,
+    required String cardholderName,
+    required String idempotencyKey,
+  }) {
+    return _guard<VirtualCard>('create_virtual_card', () async {
+      final trimmedAccountId = accountId.trim();
+      if (trimmedAccountId.isEmpty) {
+        return const Failure<VirtualCard>(
+          ValidationFailure(field: 'accountId', code: 'invalid'),
+        );
+      }
+
+      final normalizedName = VirtualCard.normalizeCardholderName(
+        cardholderName,
+      );
+      if (!VirtualCard.isValidCardholderName(normalizedName)) {
+        return const Failure<VirtualCard>(
+          ValidationFailure(field: 'cardholderName', code: 'invalid'),
+        );
+      }
+
+      final trimmedKey = idempotencyKey.trim();
+      if (trimmedKey.isEmpty) {
+        return const Failure<VirtualCard>(
+          ValidationFailure(field: 'idempotencyKey', code: 'invalid'),
+        );
+      }
+
+      String? committedCacheKey;
+      final fingerprint = '$trimmedAccountId|$normalizedName';
+
+      return _store.update<Result<VirtualCard>>(
+        (state) {
+          final sessionUserId = _resolveAuthenticatedUserId(state);
+          if (sessionUserId == null) {
+            return (
+              nextState: null,
+              result: const Failure<VirtualCard>(
+                UnauthenticatedFailure(code: 'session_required'),
+              ),
+            );
+          }
+
+          final cacheKey = '$sessionUserId:create_virtual_card:$trimmedKey';
+          final cached = _idempotencyCache[cacheKey];
+          if (cached != null) {
+            if (cached.fingerprint != fingerprint) {
+              return (
+                nextState: null,
+                result: const Failure<VirtualCard>(
+                  ConflictFailure(
+                    resource: 'create_virtual_card',
+                    code: 'idempotency_key_reused',
+                  ),
+                ),
+              );
+            }
+            return (
+              nextState: null,
+              result: cached.result as Result<VirtualCard>,
+            );
+          }
+
+          final accounts = state['accounts'] as Map<String, dynamic>;
+          final accountRecord =
+              accounts[trimmedAccountId] as Map<String, dynamic>?;
+          if (accountRecord == null ||
+              accountRecord['ownerUserId'] != sessionUserId) {
+            return (
+              nextState: null,
+              result: const Failure<VirtualCard>(
+                NotFoundFailure(resource: 'account'),
+              ),
+            );
+          }
+
+          final accountStatus =
+              (accountRecord['status'] as String?) ?? 'active';
+          if (accountStatus != BankAccountStatus.active.name) {
+            return (
+              nextState: null,
+              result: const Failure<VirtualCard>(
+                ConflictFailure(
+                  resource: 'account',
+                  code: 'account_not_active',
+                ),
+              ),
+            );
+          }
+
+          final virtualCards = _getOrCreateVirtualCardsMap(state);
+          final nonClosedCustomCount = virtualCards.values
+              .map((entry) => entry as Map<String, dynamic>)
+              .where(
+                (card) =>
+                    card['ownerUserId'] == sessionUserId &&
+                    card['cardKind'] == 'custom' &&
+                    (card['status'] == 'active' || card['status'] == 'frozen'),
+              )
+              .length;
+          if (nonClosedCustomCount >= _maxCustomCardsPerUser) {
+            return (
+              nextState: null,
+              result: const Failure<VirtualCard>(
+                ConflictFailure(
+                  resource: 'virtual_card',
+                  code: 'custom_card_limit_reached',
+                ),
+              ),
+            );
+          }
+
+          final nowUtc = _clock().toUtc();
+          final cardId = _nextUniqueVirtualCardId(virtualCards);
+          final displayNumber = _nextUniqueCardDisplayNumber(virtualCards);
+          final last4 = displayNumber.substring(displayNumber.length - 4);
+          final expiryYear = nowUtc.year + 4;
+          final expiryMonth = nowUtc.month;
+
+          final cardRecord = <String, dynamic>{
+            'id': cardId,
+            'ownerUserId': sessionUserId,
+            'accountId': trimmedAccountId,
+            'cardKind': 'custom',
+            'cardholderName': normalizedName,
+            'displayNumber': displayNumber,
+            'last4': last4,
+            'expiryMonth': expiryMonth,
+            'expiryYear': expiryYear,
+            'status': VirtualCardStatus.active.name,
+            'createdAtIso': nowUtc.toIso8601String(),
+            'updatedAtIso': nowUtc.toIso8601String(),
+          };
+          virtualCards[cardId] = cardRecord;
+          committedCacheKey = cacheKey;
+
+          return (
+            nextState: state,
+            result: Success<VirtualCard>(_decodeVirtualCard(cardRecord)),
+          );
+        },
+        onCommitted: (result) {
+          if (committedCacheKey != null && result is Success<VirtualCard>) {
+            _idempotencyCache[committedCacheKey!] = _IdempotencyRecord(
+              operation: 'create_virtual_card',
+              fingerprint: fingerprint,
+              result: result,
+            );
+          }
+        },
+      );
+    });
+  }
+
+  /// Updates an owned virtual card's status between `active` and `frozen`,
+  /// rejecting `closed` requests, closed cards, and mismatched idempotency keys.
+  Future<Result<VirtualCard>> setCardStatus({
+    required String cardId,
+    required VirtualCardStatus status,
+    required String idempotencyKey,
+  }) {
+    return _guard<VirtualCard>('set_virtual_card_status', () async {
+      final trimmedCardId = cardId.trim();
+      if (trimmedCardId.isEmpty) {
+        return const Failure<VirtualCard>(
+          ValidationFailure(field: 'cardId', code: 'invalid'),
+        );
+      }
+
+      if (status != VirtualCardStatus.active &&
+          status != VirtualCardStatus.frozen) {
+        return const Failure<VirtualCard>(
+          ValidationFailure(field: 'cardStatus', code: 'invalid'),
+        );
+      }
+
+      final trimmedKey = idempotencyKey.trim();
+      if (trimmedKey.isEmpty) {
+        return const Failure<VirtualCard>(
+          ValidationFailure(field: 'idempotencyKey', code: 'invalid'),
+        );
+      }
+
+      String? committedCacheKey;
+      final fingerprint = '$trimmedCardId|${status.name}';
+
+      return _store.update<Result<VirtualCard>>(
+        (state) {
+          final sessionUserId = _resolveAuthenticatedUserId(state);
+          if (sessionUserId == null) {
+            return (
+              nextState: null,
+              result: const Failure<VirtualCard>(
+                UnauthenticatedFailure(code: 'session_required'),
+              ),
+            );
+          }
+
+          final cacheKey = '$sessionUserId:set_virtual_card_status:$trimmedKey';
+          final cached = _idempotencyCache[cacheKey];
+          if (cached != null) {
+            if (cached.fingerprint != fingerprint) {
+              return (
+                nextState: null,
+                result: const Failure<VirtualCard>(
+                  ConflictFailure(
+                    resource: 'set_virtual_card_status',
+                    code: 'idempotency_key_reused',
+                  ),
+                ),
+              );
+            }
+            return (
+              nextState: null,
+              result: cached.result as Result<VirtualCard>,
+            );
+          }
+
+          final virtualCards =
+              state['virtualCards'] as Map<String, dynamic>? ??
+              const <String, dynamic>{};
+          final accounts = state['accounts'] as Map<String, dynamic>;
+          final cardRecord =
+              virtualCards[trimmedCardId] as Map<String, dynamic>?;
+          final linkedAccountId = cardRecord?['accountId'] as String?;
+          final linkedAccount = linkedAccountId != null
+              ? accounts[linkedAccountId] as Map<String, dynamic>?
+              : null;
+
+          if (cardRecord == null ||
+              cardRecord['ownerUserId'] != sessionUserId ||
+              linkedAccount == null ||
+              linkedAccount['ownerUserId'] != sessionUserId) {
+            return (
+              nextState: null,
+              result: const Failure<VirtualCard>(
+                NotFoundFailure(resource: 'virtual_card'),
+              ),
+            );
+          }
+
+          final currentStatus = cardRecord['status'] as String;
+          if (currentStatus == VirtualCardStatus.closed.name) {
+            return (
+              nextState: null,
+              result: const Failure<VirtualCard>(
+                ConflictFailure(
+                  resource: 'virtual_card',
+                  code: 'virtual_card_closed',
+                ),
+              ),
+            );
+          }
+
+          var mutated = false;
+          if (currentStatus != status.name) {
+            cardRecord['status'] = status.name;
+            cardRecord['updatedAtIso'] = _clock().toUtc().toIso8601String();
+            mutated = true;
+          }
+          committedCacheKey = cacheKey;
+
+          return (
+            nextState: mutated ? state : null,
+            result: Success<VirtualCard>(_decodeVirtualCard(cardRecord)),
+          );
+        },
+        onCommitted: (result) {
+          if (committedCacheKey != null && result is Success<VirtualCard>) {
+            _idempotencyCache[committedCacheKey!] = _IdempotencyRecord(
+              operation: 'set_virtual_card_status',
+              fingerprint: fingerprint,
+              result: result,
+            );
+          }
+        },
+      );
+    });
+  }
+
+  bool _ensureDefaultVirtualCardInState({
+    required Map<String, dynamic> virtualCards,
+    required String ownerUserId,
+    required String accountId,
+    required DateTime nowUtc,
+  }) {
+    final alreadyExists = virtualCards.values.any((entry) {
+      final map = entry as Map<String, dynamic>;
+      return map['ownerUserId'] == ownerUserId && map['cardKind'] == 'default';
+    });
+    if (alreadyExists) {
+      return false;
+    }
+
+    final cardId = _nextUniqueVirtualCardId(virtualCards);
+    final displayNumber = _nextUniqueCardDisplayNumber(virtualCards);
+    final last4 = displayNumber.substring(displayNumber.length - 4);
+    virtualCards[cardId] = <String, dynamic>{
+      'id': cardId,
+      'ownerUserId': ownerUserId,
+      'accountId': accountId,
+      'cardKind': 'default',
+      'cardholderName': null,
+      'displayNumber': displayNumber,
+      'last4': last4,
+      'expiryMonth': nowUtc.month,
+      'expiryYear': nowUtc.year + 4,
+      'status': VirtualCardStatus.active.name,
+      'createdAtIso': nowUtc.toIso8601String(),
+      'updatedAtIso': nowUtc.toIso8601String(),
+    };
+    return true;
+  }
+
+  String _nextUniqueCardDisplayNumber(Map<String, dynamic> virtualCards) {
+    final used = virtualCards.values
+        .map((entry) => (entry as Map<String, dynamic>)['displayNumber'])
+        .whereType<String>()
+        .toSet();
+    for (var attempt = 0; attempt < _maxIdGenerationAttempts; attempt++) {
+      final partA = _cardRandom.nextInt(10000).toString().padLeft(4, '0');
+      final partB = _cardRandom.nextInt(10000).toString().padLeft(4, '0');
+      final candidate = 'NV-DEMO-$partA-$partB';
+      if (!used.contains(candidate)) {
+        return candidate;
+      }
+    }
+    throw StateError('Unable to generate unique mock virtual card number.');
+  }
+
+  VirtualCard _decodeVirtualCard(Map<String, dynamic> map) {
+    final rawKind = map['cardKind'] as String;
+    final kind = rawKind == 'default'
+        ? VirtualCardKind.defaultCard
+        : VirtualCardKind.custom;
+    final createdAt = DateTime.parse(map['createdAtIso'] as String).toUtc();
+    final updatedAtIso = map['updatedAtIso'] as String?;
+    final updatedAt = updatedAtIso != null
+        ? DateTime.parse(updatedAtIso).toUtc()
+        : createdAt;
+    return VirtualCard(
+      id: map['id'] as String,
+      ownerUserId: map['ownerUserId'] as String,
+      accountId: map['accountId'] as String,
+      kind: kind,
+      cardholderName: map['cardholderName'] as String?,
+      displayNumber: map['displayNumber'] as String,
+      last4: map['last4'] as String,
+      expiryMonth: map['expiryMonth'] as int,
+      expiryYear: map['expiryYear'] as int,
+      status: VirtualCardStatus.values.byName(map['status'] as String),
+      createdAt: createdAt,
+      updatedAt: updatedAt,
     );
   }
 }

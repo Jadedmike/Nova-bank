@@ -739,5 +739,163 @@ void main() {
         expect(otherRaise, isA<UnexpectedFailure>());
       },
     );
+
+    test(
+      'maps Virtual Cards RPC PostgrestException SQLSTATE and DETAIL codes accurately',
+      () {
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Virtual card not found',
+              code: 'P0002',
+              details: 'virtual_card_not_found',
+            ),
+            trace,
+            operation: 'set_virtual_card_status',
+          ),
+          const NotFoundFailure(resource: 'virtual_card'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Account not found',
+              code: 'P0002',
+              details: 'account_not_found',
+            ),
+            trace,
+            operation: 'create_virtual_card',
+          ),
+          const NotFoundFailure(resource: 'account'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Closed virtual card cannot change status',
+              code: '22023',
+              details: 'virtual_card_closed',
+            ),
+            trace,
+            operation: 'set_virtual_card_status',
+          ),
+          const ConflictFailure(
+            resource: 'virtual_card',
+            code: 'virtual_card_closed',
+          ),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Maximum custom virtual card limit reached',
+              code: '22023',
+              details: 'custom_card_limit_reached',
+            ),
+            trace,
+            operation: 'create_virtual_card',
+          ),
+          const ConflictFailure(
+            resource: 'virtual_card',
+            code: 'custom_card_limit_reached',
+          ),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Card ID is required',
+              code: '22023',
+              details: 'invalid_card_id',
+            ),
+            trace,
+            operation: 'set_virtual_card_status',
+          ),
+          const ValidationFailure(field: 'cardId', code: 'invalid'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Account ID is required',
+              code: '22023',
+              details: 'invalid_account_id',
+            ),
+            trace,
+            operation: 'create_virtual_card',
+          ),
+          const ValidationFailure(field: 'accountId', code: 'invalid'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Invalid cardholder name',
+              code: '22023',
+              details: 'invalid_cardholder_name',
+            ),
+            trace,
+            operation: 'create_virtual_card',
+          ),
+          const ValidationFailure(field: 'cardholderName', code: 'invalid'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Invalid virtual card status',
+              code: '22023',
+              details: 'invalid_card_status',
+            ),
+            trace,
+            operation: 'set_virtual_card_status',
+          ),
+          const ValidationFailure(field: 'cardStatus', code: 'invalid'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Idempotency key is required',
+              code: '22023',
+              details: 'invalid_idempotency_key',
+            ),
+            trace,
+            operation: 'create_virtual_card',
+          ),
+          const ValidationFailure(field: 'idempotencyKey', code: 'invalid'),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message:
+                  'Idempotency key reused with a different request payload',
+              code: '23505',
+              details: 'idempotency_key_reused',
+            ),
+            trace,
+            operation: 'create_virtual_card',
+          ),
+          const ConflictFailure(
+            resource: 'create_virtual_card',
+            code: 'idempotency_key_reused',
+          ),
+        );
+
+        expect(
+          SupabaseErrorMapper.mapDatabaseError(
+            const PostgrestException(
+              message: 'Authentication required',
+              code: '28000',
+              details: 'unauthenticated',
+            ),
+            trace,
+            operation: 'set_virtual_card_status',
+          ),
+          const UnauthenticatedFailure(code: 'session_expired'),
+        );
+      },
+    );
   });
 }

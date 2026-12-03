@@ -168,11 +168,15 @@ final class SupabaseErrorMapper {
 
       // PostgreSQL SQLSTATE P0002: no_data_found.
       case 'P0002':
+        if (detailsText.contains('virtual_card_not_found')) {
+          return const NotFoundFailure(resource: 'virtual_card');
+        }
         if (detailsText.contains('recipient_account_not_found')) {
           return const NotFoundFailure(resource: 'recipient_account');
         }
         if (detailsText.contains('target_account_not_found') ||
-            detailsText.contains('source_account_not_found')) {
+            detailsText.contains('source_account_not_found') ||
+            detailsText.contains('account_not_found')) {
           return const NotFoundFailure(resource: 'account');
         }
         return const NotFoundFailure(resource: 'profile');
@@ -195,10 +199,37 @@ final class SupabaseErrorMapper {
             code: 'invalid',
           );
         }
+        if (detailsText.contains('invalid_account_id')) {
+          return const ValidationFailure(field: 'accountId', code: 'invalid');
+        }
         if (detailsText.contains('invalid_account_number')) {
           return const ValidationFailure(
             field: 'accountNumber',
             code: 'invalid',
+          );
+        }
+        if (detailsText.contains('invalid_card_id')) {
+          return const ValidationFailure(field: 'cardId', code: 'invalid');
+        }
+        if (detailsText.contains('invalid_cardholder_name')) {
+          return const ValidationFailure(
+            field: 'cardholderName',
+            code: 'invalid',
+          );
+        }
+        if (detailsText.contains('invalid_card_status')) {
+          return const ValidationFailure(field: 'cardStatus', code: 'invalid');
+        }
+        if (detailsText.contains('virtual_card_closed')) {
+          return const ConflictFailure(
+            resource: 'virtual_card',
+            code: 'virtual_card_closed',
+          );
+        }
+        if (detailsText.contains('custom_card_limit_reached')) {
+          return const ConflictFailure(
+            resource: 'virtual_card',
+            code: 'custom_card_limit_reached',
           );
         }
         if (detailsText.contains('recipient_account_not_active')) {

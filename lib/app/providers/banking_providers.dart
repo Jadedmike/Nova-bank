@@ -3,16 +3,20 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/domain/repositories/account_repository.dart';
 import '../../core/domain/repositories/auth_repository.dart';
+import '../../core/domain/repositories/card_repository.dart';
 import '../../core/domain/repositories/transaction_repository.dart';
 import '../../data/mock_backend/mock_banking_api.dart';
 import '../../data/remote/datasources/supabase_account_datasource.dart';
 import '../../data/remote/datasources/supabase_auth_datasource.dart';
+import '../../data/remote/datasources/supabase_card_datasource.dart';
 import '../../data/remote/datasources/supabase_transaction_datasource.dart';
 import '../../data/repositories/mock_account_repository.dart';
 import '../../data/repositories/mock_auth_repository.dart';
+import '../../data/repositories/mock_card_repository.dart';
 import '../../data/repositories/mock_transaction_repository.dart';
 import '../../data/repositories/supabase_account_repository.dart';
 import '../../data/repositories/supabase_auth_repository.dart';
+import '../../data/repositories/supabase_card_repository.dart';
 import '../../data/repositories/supabase_transaction_repository.dart';
 import '../backend_mode.dart';
 
@@ -69,6 +73,11 @@ final supabaseTransactionDataSourceProvider =
       );
     });
 
+/// Provides [SupabaseCardDataSource] using the injected [supabaseClientProvider].
+final supabaseCardDataSourceProvider = Provider<SupabaseCardDataSource>((ref) {
+  return SupabaseCardDataSource(client: ref.watch(supabaseClientProvider));
+});
+
 /// Provides [AuthRepository] for the active [backendModeProvider].
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   switch (ref.watch(backendModeProvider)) {
@@ -101,6 +110,18 @@ final transactionRepositoryProvider = Provider<TransactionRepository>((ref) {
     case BackendMode.remote:
       return SupabaseTransactionRepository(
         dataSource: ref.watch(supabaseTransactionDataSourceProvider),
+      );
+  }
+});
+
+/// Provides [CardRepository] for the active [backendModeProvider].
+final cardRepositoryProvider = Provider<CardRepository>((ref) {
+  switch (ref.watch(backendModeProvider)) {
+    case BackendMode.mock:
+      return MockCardRepository(api: ref.watch(mockBankingApiProvider));
+    case BackendMode.remote:
+      return SupabaseCardRepository(
+        dataSource: ref.watch(supabaseCardDataSourceProvider),
       );
   }
 });
