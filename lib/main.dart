@@ -8,12 +8,22 @@ import 'app/app_initializer.dart';
 import 'app/backend_mode.dart';
 import 'app/providers/banking_providers.dart';
 import 'app/providers/locale_provider.dart';
+import 'app/providers/onboarding_provider.dart';
 import 'l10n/l10n.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final localeStorage = await _createLocaleStorage();
+  final prefs = await _tryGetSharedPreferences();
+  final localeStorage = prefs != null
+      ? SharedPreferencesLocaleStorage(prefs)
+      : InMemoryLocalePreferencesStorage();
+  final onboardingStorage = prefs != null
+      ? SharedPreferencesOnboardingStorage(prefs)
+      : InMemoryOnboardingPreferencesStorage(initialCompleted: false);
   final savedLocale = await loadSavedLocale(localeStorage);
+  final hasCompletedOnboarding = await loadOnboardingCompleted(
+    onboardingStorage,
+  );
 
   try {
     final config = AppBackendConfig.fromEnvironment();
@@ -24,6 +34,12 @@ Future<void> main() async {
           backendModeProvider.overrideWithValue(bootstrap.mode),
           localePreferencesStorageProvider.overrideWithValue(localeStorage),
           initialLocaleProvider.overrideWithValue(savedLocale),
+          onboardingPreferencesStorageProvider.overrideWithValue(
+            onboardingStorage,
+          ),
+          initialOnboardingCompletedProvider.overrideWithValue(
+            hasCompletedOnboarding,
+          ),
           if (bootstrap.mockApi != null)
             mockBankingApiProvider.overrideWithValue(bootstrap.mockApi!),
           if (bootstrap.supabaseClient != null)
@@ -42,12 +58,11 @@ Future<void> main() async {
   }
 }
 
-Future<LocalePreferencesStorage> _createLocaleStorage() async {
+Future<SharedPreferences?> _tryGetSharedPreferences() async {
   try {
-    final prefs = await SharedPreferences.getInstance();
-    return SharedPreferencesLocaleStorage(prefs);
+    return await SharedPreferences.getInstance();
   } on Object {
-    return InMemoryLocalePreferencesStorage();
+    return null;
   }
 }
 

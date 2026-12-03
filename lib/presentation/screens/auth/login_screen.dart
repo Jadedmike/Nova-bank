@@ -99,169 +99,211 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       backgroundColor: AppColors.background,
       body: AmbientBackground(
         child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: <Widget>[
-                    const Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: AppLocaleSelectorChips(compact: true),
-                    ),
-                    const SizedBox(height: 12),
-                    GlassContainer(
-                      padding: const EdgeInsets.all(14),
-                      borderRadius: BorderRadius.circular(18),
-                      borderColor: glassTheme.glassHighlightBorder,
-                      child: const Icon(
-                        Icons.account_balance_rounded,
-                        color: AppColors.primary,
-                        size: 32,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Nova Bank',
-                      style: AppTextStyles.appTitle,
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      l10n.loginSubtitle,
-                      style: AppTextStyles.bodySecondary,
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 28),
-                    GlassContainer(
-                      useBlur: true,
+          child: Column(
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: SizedBox(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(24),
-                      borderRadius: BorderRadius.circular(24),
-                      borderColor: glassTheme.glassHighlightBorder,
-                      boxShadow: const <BoxShadow>[
-                        BoxShadow(
-                          color: AppColors.glassShadow,
-                          blurRadius: 24,
-                          offset: Offset(0, 10),
-                        ),
-                      ],
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        runSpacing: 10,
                         children: <Widget>[
-                          Text(l10n.login, style: AppTextStyles.screenTitle),
-                          const SizedBox(height: 24),
-                          CustomTextField(
-                            controller: _emailController,
-                            hintText: l10n.emailHint,
-                            enabled: !_isSubmitting,
-                            fillColor: AppColors.background,
-                            keyboardType: TextInputType.emailAddress,
-                            onChanged: (_) {
-                              if (_formError != null) {
-                                setState(() {
-                                  _formError = null;
-                                });
-                              }
-                            },
-                            prefixIcon: const Icon(
-                              Icons.email_outlined,
-                              color: AppColors.textSecondary,
-                            ),
-                            textInputAction: TextInputAction.next,
-                            autofillHints: const <String>[AutofillHints.email],
-                          ),
-                          const SizedBox(height: 16),
-                          CustomTextField(
-                            controller: _passwordController,
-                            hintText: l10n.passwordHint,
-                            obscureText: _obscurePassword,
-                            enabled: !_isSubmitting,
-                            fillColor: AppColors.background,
-                            onChanged: (_) {
-                              if (_formError != null) {
-                                setState(() {
-                                  _formError = null;
-                                });
-                              }
-                            },
-                            prefixIcon: const Icon(
-                              Icons.lock_outline_rounded,
-                              color: AppColors.textSecondary,
-                            ),
-                            suffixIcon: IconButton(
-                              onPressed: () {
-                                setState(() {
-                                  _obscurePassword = !_obscurePassword;
-                                });
-                              },
-                              tooltip: _obscurePassword
-                                  ? l10n.showPassword
-                                  : l10n.hidePassword,
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                            textInputAction: TextInputAction.done,
-                            autofillHints: const <String>[
-                              AutofillHints.password,
-                            ],
-                            onSubmitted: (_) => _onLoginPressed(),
-                          ),
-                          if (_formError != null) ...<Widget>[
-                            const SizedBox(height: 12),
-                            Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                _formError!,
-                                style: AppTextStyles.bodySecondary.copyWith(
-                                  color: AppColors.danger,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceElevated,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppColors.glassHighlightBorder,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.account_balance_rounded,
+                                  size: 20,
+                                  color: AppColors.turquoise,
                                 ),
                               ),
+                              const SizedBox(width: 10),
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: Text(
+                                    'NOVA BANK',
+                                    textDirection: TextDirection.ltr,
+                                    style: AppTextStyles.cardTitle.copyWith(
+                                      letterSpacing: 1.4,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const AppLocaleSelectorChips(compact: true),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          Text(
+                            l10n.loginSubtitle,
+                            style: AppTextStyles.bodySecondary,
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 20),
+                          GlassContainer(
+                            useBlur: true,
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(24),
+                            borderRadius: BorderRadius.circular(24),
+                            borderColor: glassTheme.glassHighlightBorder,
+                            boxShadow: const <BoxShadow>[
+                              BoxShadow(
+                                color: AppColors.glassShadow,
+                                blurRadius: 24,
+                                offset: Offset(0, 10),
+                              ),
+                            ],
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  l10n.login,
+                                  style: AppTextStyles.screenTitle,
+                                ),
+                                const SizedBox(height: 24),
+                                CustomTextField(
+                                  controller: _emailController,
+                                  hintText: l10n.emailHint,
+                                  enabled: !_isSubmitting,
+                                  fillColor: AppColors.background,
+                                  keyboardType: TextInputType.emailAddress,
+                                  onChanged: (_) {
+                                    if (_formError != null) {
+                                      setState(() {
+                                        _formError = null;
+                                      });
+                                    }
+                                  },
+                                  prefixIcon: const Icon(
+                                    Icons.email_outlined,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                  textInputAction: TextInputAction.next,
+                                  autofillHints: const <String>[
+                                    AutofillHints.email,
+                                  ],
+                                ),
+                                const SizedBox(height: 16),
+                                CustomTextField(
+                                  controller: _passwordController,
+                                  hintText: l10n.passwordHint,
+                                  obscureText: _obscurePassword,
+                                  enabled: !_isSubmitting,
+                                  fillColor: AppColors.background,
+                                  onChanged: (_) {
+                                    if (_formError != null) {
+                                      setState(() {
+                                        _formError = null;
+                                      });
+                                    }
+                                  },
+                                  prefixIcon: const Icon(
+                                    Icons.lock_outline_rounded,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                  suffixIcon: IconButton(
+                                    onPressed: () {
+                                      setState(() {
+                                        _obscurePassword = !_obscurePassword;
+                                      });
+                                    },
+                                    tooltip: _obscurePassword
+                                        ? l10n.showPassword
+                                        : l10n.hidePassword,
+                                    icon: Icon(
+                                      _obscurePassword
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                      color: AppColors.textSecondary,
+                                    ),
+                                  ),
+                                  textInputAction: TextInputAction.done,
+                                  autofillHints: const <String>[
+                                    AutofillHints.password,
+                                  ],
+                                  onSubmitted: (_) => _onLoginPressed(),
+                                ),
+                                if (_formError != null) ...<Widget>[
+                                  const SizedBox(height: 12),
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      _formError!,
+                                      style: AppTextStyles.bodySecondary
+                                          .copyWith(color: AppColors.danger),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 24),
+                                PrimaryButton(
+                                  text: l10n.login,
+                                  isLoading: _isSubmitting,
+                                  onPressed: _onLoginPressed,
+                                ),
+                              ],
                             ),
-                          ],
-                          const SizedBox(height: 24),
-                          PrimaryButton(
-                            text: l10n.login,
-                            isLoading: _isSubmitting,
-                            onPressed: _onLoginPressed,
+                          ),
+                          const SizedBox(height: 16),
+                          TextButton(
+                            onPressed: _isSubmitting
+                                ? null
+                                : () {
+                                    context.goNamed(AppRoutes.registerName);
+                                  },
+                            child: Text.rich(
+                              TextSpan(
+                                text: l10n.dontHaveAccountPrompt,
+                                style: AppTextStyles.bodySecondary,
+                                children: <InlineSpan>[
+                                  TextSpan(
+                                    text: l10n.createAccount,
+                                    style: AppTextStyles.bodySecondary.copyWith(
+                                      color: AppColors.primary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    TextButton(
-                      onPressed: _isSubmitting
-                          ? null
-                          : () {
-                              context.goNamed(AppRoutes.registerName);
-                            },
-                      child: Text.rich(
-                        TextSpan(
-                          text: l10n.dontHaveAccountPrompt,
-                          style: AppTextStyles.bodySecondary,
-                          children: <InlineSpan>[
-                            TextSpan(
-                              text: l10n.createAccount,
-                              style: AppTextStyles.bodySecondary.copyWith(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),

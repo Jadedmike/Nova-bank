@@ -189,6 +189,60 @@ abstract class AppLocalizations {
   /// **'Create your account'**
   String get registerSubtitle;
 
+  /// No description provided for @getStartedHeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Send, receive, and organize your finances with zero friction.'**
+  String get getStartedHeadline;
+
+  /// No description provided for @getStartedButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Get Started'**
+  String get getStartedButton;
+
+  /// No description provided for @authChoiceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome to Nova Bank'**
+  String get authChoiceTitle;
+
+  /// No description provided for @authChoiceSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage your accounts, transfers, and daily banking in one secure place.'**
+  String get authChoiceSubtitle;
+
+  /// No description provided for @signIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign In'**
+  String get signIn;
+
+  /// No description provided for @signUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign Up'**
+  String get signUp;
+
+  /// No description provided for @novaVirtualCard.
+  ///
+  /// In en, this message translates to:
+  /// **'NOVA VIRTUAL'**
+  String get novaVirtualCard;
+
+  /// No description provided for @novaPremierCard.
+  ///
+  /// In en, this message translates to:
+  /// **'NOVA PREMIER'**
+  String get novaPremierCard;
+
+  /// No description provided for @quickActions.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick Actions'**
+  String get quickActions;
+
   /// No description provided for @createAccount.
   ///
   /// In en, this message translates to:
@@ -776,6 +830,234 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'See all'**
   String get seeAll;
+
+  /// No description provided for @navCards.
+  ///
+  /// In en, this message translates to:
+  /// **'Cards'**
+  String get navCards;
+
+  /// No description provided for @cardsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual Cards'**
+  String get cardsTitle;
+
+  /// No description provided for @cardsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage your demo virtual cards'**
+  String get cardsSubtitle;
+
+  /// No description provided for @defaultVirtualCardLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Default Virtual Card'**
+  String get defaultVirtualCardLabel;
+
+  /// No description provided for @customVirtualCardLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom Virtual Card'**
+  String get customVirtualCardLabel;
+
+  /// No description provided for @cardStatusActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get cardStatusActive;
+
+  /// No description provided for @cardStatusFrozen.
+  ///
+  /// In en, this message translates to:
+  /// **'Frozen'**
+  String get cardStatusFrozen;
+
+  /// No description provided for @cardStatusClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get cardStatusClosed;
+
+  /// No description provided for @createNewCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a New Card'**
+  String get createNewCard;
+
+  /// No description provided for @cardholderNameLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cardholder Name'**
+  String get cardholderNameLabel;
+
+  /// No description provided for @cardholderNameHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter cardholder name'**
+  String get cardholderNameHint;
+
+  /// No description provided for @selectAccountLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Linked Account'**
+  String get selectAccountLabel;
+
+  /// No description provided for @maxCustomCardsReached.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum of 5 custom virtual cards reached'**
+  String get maxCustomCardsReached;
+
+  /// No description provided for @freezeCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Freeze Card'**
+  String get freezeCard;
+
+  /// No description provided for @unfreezeCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Unfreeze Card'**
+  String get unfreezeCard;
+
+  /// No description provided for @cardCreatedSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual card created'**
+  String get cardCreatedSuccess;
+
+  /// No description provided for @cardFrozenSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual card frozen'**
+  String get cardFrozenSuccess;
+
+  /// No description provided for @cardUnfrozenSuccess.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual card unfrozen'**
+  String get cardUnfrozenSuccess;
+
+  /// No description provided for @noCardsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No virtual cards yet'**
+  String get noCardsYet;
+
+  /// No description provided for @noActiveAccountForCard.
+  ///
+  /// In en, this message translates to:
+  /// **'An active bank account is required to create a virtual card'**
+  String get noActiveAccountForCard;
+
+  /// No description provided for @demoCardDisclaimer.
+  ///
+  /// In en, this message translates to:
+  /// **'Demo virtual card — not a real payment card'**
+  String get demoCardDisclaimer;
+
+  /// No description provided for @demoCvvLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Demo CVV'**
+  String get demoCvvLabel;
+
+  /// No description provided for @expiryLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires'**
+  String get expiryLabel;
+
+  /// No description provided for @showCardDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Show Card Details'**
+  String get showCardDetails;
+
+  /// No description provided for @hideCardDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide Card Details'**
+  String get hideCardDetails;
+
+  /// No description provided for @errorCardholderNameInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid cardholder name (2–64 characters)'**
+  String get errorCardholderNameInvalid;
+
+  /// No description provided for @errorCardNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual card not found'**
+  String get errorCardNotFound;
+
+  /// No description provided for @errorCardClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed virtual cards cannot change status'**
+  String get errorCardClosed;
+
+  /// No description provided for @errorCardLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to load virtual cards. Please try again.'**
+  String get errorCardLoadFailed;
+
+  /// No description provided for @viewAll.
+  ///
+  /// In en, this message translates to:
+  /// **'View all'**
+  String get viewAll;
+
+  /// No description provided for @cardsPreviewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual Cards'**
+  String get cardsPreviewTitle;
+
+  /// No description provided for @cardNumberLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Card Number'**
+  String get cardNumberLabel;
+
+  /// No description provided for @cardCountSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} / 5 Custom Cards'**
+  String cardCountSummary(int count);
+
+  /// No description provided for @selectCardLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Cards'**
+  String get selectCardLabel;
+
+  /// No description provided for @creatingCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Creating...'**
+  String get creatingCard;
+
+  /// No description provided for @cardActionsMenuTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Card actions'**
+  String get cardActionsMenuTooltip;
+
+  /// No description provided for @cardStatusSemanticLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Card status: {status}'**
+  String cardStatusSemanticLabel(String status);
+
+  /// No description provided for @cardCarouselPositionSemantic.
+  ///
+  /// In en, this message translates to:
+  /// **'Card {current} of {total}'**
+  String cardCarouselPositionSemantic(int current, int total);
 }
 
 class _AppLocalizationsDelegate

@@ -30,12 +30,14 @@ double _contrastRatio(Color foreground, Color background) {
 
 void main() {
   group('AppColors & WCAG AA contrast', () {
-    test('defines approved Navy & Cyan palette tokens', () {
-      expect(AppColors.background, const Color(0xFF101B36));
-      expect(AppColors.surface, const Color(0xFF172B50));
-      expect(AppColors.secondary, const Color(0xFF176B9B));
-      expect(AppColors.primary, const Color(0xFF22A6D5));
-      expect(AppColors.textPrimary, const Color(0xFFEAF5FC));
+    test('defines approved Nova Premium Fintech palette tokens', () {
+      expect(AppColors.background, const Color(0xFF101923));
+      expect(AppColors.surface, const Color(0xFF18232E));
+      expect(AppColors.surfaceElevated, const Color(0xFF202B34));
+      expect(AppColors.secondary, const Color(0xFF145E63));
+      expect(AppColors.primary, const Color(0xFFB9F52A));
+      expect(AppColors.turquoise, const Color(0xFF35CFC1));
+      expect(AppColors.textPrimary, const Color(0xFFF4F8FB));
       expect(AppColors.success, const Color(0xFF22C55E));
       expect(AppColors.danger, const Color(0xFFF87171));
       expect(AppColors.warning, const Color(0xFFFBBF24));

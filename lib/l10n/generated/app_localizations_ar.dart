@@ -58,6 +58,34 @@ class AppLocalizationsAr extends AppLocalizations {
   String get registerSubtitle => 'أنشئ حسابك';
 
   @override
+  String get getStartedHeadline => 'أرسل واستقبل ونظّم أموالك بكل سلاسة.';
+
+  @override
+  String get getStartedButton => 'ابدأ الآن';
+
+  @override
+  String get authChoiceTitle => 'مرحباً بك في نوفا بنك';
+
+  @override
+  String get authChoiceSubtitle =>
+      'أدر حساباتك وتحويلاتك ومعاملاتك اليومية في مكان واحد آمن.';
+
+  @override
+  String get signIn => 'تسجيل الدخول';
+
+  @override
+  String get signUp => 'إنشاء حساب';
+
+  @override
+  String get novaVirtualCard => 'نوفا الافتراضية';
+
+  @override
+  String get novaPremierCard => 'نوفا بريمير';
+
+  @override
+  String get quickActions => 'إجراءات سريعة';
+
+  @override
   String get createAccount => 'إنشاء حساب';
 
   @override
@@ -381,4 +409,129 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get seeAll => 'عرض الكل';
+
+  @override
+  String get navCards => 'البطاقات';
+
+  @override
+  String get cardsTitle => 'البطاقات الافتراضية';
+
+  @override
+  String get cardsSubtitle => 'إدارة بطاقاتك الافتراضية التجريبية';
+
+  @override
+  String get defaultVirtualCardLabel => 'البطاقة الافتراضية الأساسية';
+
+  @override
+  String get customVirtualCardLabel => 'بطاقة افتراضية مخصصة';
+
+  @override
+  String get cardStatusActive => 'نشطة';
+
+  @override
+  String get cardStatusFrozen => 'مجمّدة';
+
+  @override
+  String get cardStatusClosed => 'مغلقة';
+
+  @override
+  String get createNewCard => 'إنشاء بطاقة جديدة';
+
+  @override
+  String get cardholderNameLabel => 'اسم حامل البطاقة';
+
+  @override
+  String get cardholderNameHint => 'أدخل اسم حامل البطاقة';
+
+  @override
+  String get selectAccountLabel => 'الحساب المرتبط';
+
+  @override
+  String get maxCustomCardsReached =>
+      'تم الوصول إلى الحد الأقصى وهو 5 بطاقات افتراضية مخصصة';
+
+  @override
+  String get freezeCard => 'تجميد البطاقة';
+
+  @override
+  String get unfreezeCard => 'إلغاء التجميد';
+
+  @override
+  String get cardCreatedSuccess => 'تم إنشاء البطاقة الافتراضية';
+
+  @override
+  String get cardFrozenSuccess => 'تم تجميد البطاقة الافتراضية';
+
+  @override
+  String get cardUnfrozenSuccess => 'تم إلغاء تجميد البطاقة الافتراضية';
+
+  @override
+  String get noCardsYet => 'لا توجد بطاقات افتراضية بعد';
+
+  @override
+  String get noActiveAccountForCard =>
+      'يلزم وجود حساب بنكي نشط لإنشاء بطاقة افتراضية';
+
+  @override
+  String get demoCardDisclaimer =>
+      'بطاقة افتراضية تجريبية — ليست بطاقة دفع حقيقية';
+
+  @override
+  String get demoCvvLabel => 'رمز CVV تجريبي';
+
+  @override
+  String get expiryLabel => 'تنتهي في';
+
+  @override
+  String get showCardDetails => 'إظهار تفاصيل البطاقة';
+
+  @override
+  String get hideCardDetails => 'إخفاء تفاصيل البطاقة';
+
+  @override
+  String get errorCardholderNameInvalid =>
+      'أدخل اسم حامل بطاقة صالحاً (من 2 إلى 64 حرفاً)';
+
+  @override
+  String get errorCardNotFound => 'البطاقة الافتراضية غير موجودة';
+
+  @override
+  String get errorCardClosed => 'لا يمكن تغيير حالة البطاقة الافتراضية المغلقة';
+
+  @override
+  String get errorCardLoadFailed =>
+      'تعذر تحميل البطاقات الافتراضية. يرجى المحاولة مرة أخرى.';
+
+  @override
+  String get viewAll => 'عرض البطاقات';
+
+  @override
+  String get cardsPreviewTitle => 'البطاقات الافتراضية';
+
+  @override
+  String get cardNumberLabel => 'رقم البطاقة';
+
+  @override
+  String cardCountSummary(int count) {
+    return '$count / 5 بطاقات مخصصة';
+  }
+
+  @override
+  String get selectCardLabel => 'بطاقاتك';
+
+  @override
+  String get creatingCard => 'جاري الإنشاء...';
+
+  @override
+  String get cardActionsMenuTooltip => 'إجراءات البطاقة';
+
+  @override
+  String cardStatusSemanticLabel(String status) {
+    return 'حالة البطاقة: $status';
+  }
+
+  @override
+  String cardCarouselPositionSemantic(int current, int total) {
+    return 'البطاقة $current من $total';
+  }
 }

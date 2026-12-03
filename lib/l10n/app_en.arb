@@ -15,6 +15,15 @@
   "loginSubtitle": "Login to your account",
   "register": "Register",
   "registerSubtitle": "Create your account",
+  "getStartedHeadline": "Send, receive, and organize your finances with zero friction.",
+  "getStartedButton": "Get Started",
+  "authChoiceTitle": "Welcome to Nova Bank",
+  "authChoiceSubtitle": "Manage your accounts, transfers, and daily banking in one secure place.",
+  "signIn": "Sign In",
+  "signUp": "Sign Up",
+  "novaVirtualCard": "NOVA VIRTUAL",
+  "novaPremierCard": "NOVA PREMIER",
+  "quickActions": "Quick Actions",
   "createAccount": "Create Account",
   "emailHint": "Email",
   "passwordHint": "Password",
@@ -195,5 +204,67 @@
       }
     }
   },
-  "seeAll": "See all"
+  "seeAll": "See all",
+  "navCards": "Cards",
+  "cardsTitle": "Virtual Cards",
+  "cardsSubtitle": "Manage your demo virtual cards",
+  "defaultVirtualCardLabel": "Default Virtual Card",
+  "customVirtualCardLabel": "Custom Virtual Card",
+  "cardStatusActive": "Active",
+  "cardStatusFrozen": "Frozen",
+  "cardStatusClosed": "Closed",
+  "createNewCard": "Create a New Card",
+  "cardholderNameLabel": "Cardholder Name",
+  "cardholderNameHint": "Enter cardholder name",
+  "selectAccountLabel": "Linked Account",
+  "maxCustomCardsReached": "Maximum of 5 custom virtual cards reached",
+  "freezeCard": "Freeze Card",
+  "unfreezeCard": "Unfreeze Card",
+  "cardCreatedSuccess": "Virtual card created",
+  "cardFrozenSuccess": "Virtual card frozen",
+  "cardUnfrozenSuccess": "Virtual card unfrozen",
+  "noCardsYet": "No virtual cards yet",
+  "noActiveAccountForCard": "An active bank account is required to create a virtual card",
+  "demoCardDisclaimer": "Demo virtual card — not a real payment card",
+  "demoCvvLabel": "Demo CVV",
+  "expiryLabel": "Expires",
+  "showCardDetails": "Show Card Details",
+  "hideCardDetails": "Hide Card Details",
+  "errorCardholderNameInvalid": "Enter a valid cardholder name (2–64 characters)",
+  "errorCardNotFound": "Virtual card not found",
+  "errorCardClosed": "Closed virtual cards cannot change status",
+  "errorCardLoadFailed": "Unable to load virtual cards. Please try again.",
+  "viewAll": "View all",
+  "cardsPreviewTitle": "Virtual Cards",
+  "cardNumberLabel": "Card Number",
+  "cardCountSummary": "{count} / 5 Custom Cards",
+  "@cardCountSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "selectCardLabel": "Your Cards",
+  "creatingCard": "Creating...",
+  "cardActionsMenuTooltip": "Card actions",
+  "cardStatusSemanticLabel": "Card status: {status}",
+  "@cardStatusSemanticLabel": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "cardCarouselPositionSemantic": "Card {current} of {total}",
+  "@cardCarouselPositionSemantic": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  }
 }

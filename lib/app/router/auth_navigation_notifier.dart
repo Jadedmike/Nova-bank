@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/remote/datasources/supabase_auth_datasource.dart';
 import '../backend_mode.dart';
 import '../providers/banking_providers.dart';
+import '../providers/card_providers.dart';
 import '../providers/dashboard_providers.dart';
 
 /// Authentication-derived navigation states used by the declarative router.
@@ -96,6 +97,12 @@ class AuthNavigationNotifier extends Notifier<AuthNavigationStatus> {
         }
         if (ref.read(transactionHistoryProvider.exists)) {
           ref.read(transactionHistoryProvider.notifier).clear();
+        }
+        if (ref.read(cardsProvider.exists)) {
+          ref.read(cardsProvider.notifier).clear();
+        }
+        if (ref.read(activeAccountsProvider.exists)) {
+          ref.read(activeAccountsProvider.notifier).clear();
         }
         if (ref.read(accountDashboardProvider.exists)) {
           ref.read(accountDashboardProvider.notifier).clear();

@@ -12,9 +12,11 @@ import 'package:bank_systm/core/domain/entities/registration_result.dart';
 import 'package:bank_systm/core/domain/entities/transaction_pagination.dart';
 import 'package:bank_systm/core/domain/entities/transfer_receipt.dart';
 import 'package:bank_systm/core/domain/entities/user.dart';
+import 'package:bank_systm/core/domain/entities/virtual_card.dart';
 import 'package:bank_systm/core/domain/money.dart';
 import 'package:bank_systm/core/domain/repositories/account_repository.dart';
 import 'package:bank_systm/core/domain/repositories/auth_repository.dart';
+import 'package:bank_systm/core/domain/repositories/card_repository.dart';
 import 'package:bank_systm/core/domain/repositories/transaction_repository.dart';
 import 'package:bank_systm/core/errors/banking_failure.dart';
 import 'package:bank_systm/core/errors/result.dart';
@@ -36,6 +38,26 @@ import 'package:go_router/go_router.dart';
 import 'package:hive/hive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _RemoteStubCardRepository implements CardRepository {
+  @override
+  Future<Result<List<VirtualCard>>> getCards() async =>
+      const Success<List<VirtualCard>>(<VirtualCard>[]);
+
+  @override
+  Future<Result<VirtualCard>> createCustomCard({
+    required String accountId,
+    required String cardholderName,
+    required String idempotencyKey,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<Result<VirtualCard>> setCardStatus({
+    required String cardId,
+    required VirtualCardStatus status,
+    required String idempotencyKey,
+  }) => throw UnimplementedError();
+}
 
 class _RemoteStubAuthRepository implements AuthRepository {
   Result<User?> currentUserResult;
@@ -692,6 +714,9 @@ void main() {
               authRepositoryProvider.overrideWithValue(authRepo),
               accountRepositoryProvider.overrideWithValue(accountRepo),
               transactionRepositoryProvider.overrideWithValue(txRepo),
+              cardRepositoryProvider.overrideWithValue(
+                _RemoteStubCardRepository(),
+              ),
               initialLocaleProvider.overrideWithValue(
                 AppSupportedLocales.arabic,
               ),

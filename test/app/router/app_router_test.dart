@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:bank_systm/app/app.dart';
 import 'package:bank_systm/app/backend_mode.dart';
 import 'package:bank_systm/app/providers/banking_providers.dart';
+import 'package:bank_systm/app/providers/card_providers.dart';
 import 'package:bank_systm/app/providers/dashboard_providers.dart';
 import 'package:bank_systm/app/router/app_router.dart';
 import 'package:bank_systm/app/router/app_routes.dart';
@@ -15,9 +16,11 @@ import 'package:bank_systm/core/domain/entities/registration_result.dart';
 import 'package:bank_systm/core/domain/entities/transaction_pagination.dart';
 import 'package:bank_systm/core/domain/entities/transfer_receipt.dart';
 import 'package:bank_systm/core/domain/entities/user.dart';
+import 'package:bank_systm/core/domain/entities/virtual_card.dart';
 import 'package:bank_systm/core/domain/money.dart';
 import 'package:bank_systm/core/domain/repositories/account_repository.dart';
 import 'package:bank_systm/core/domain/repositories/auth_repository.dart';
+import 'package:bank_systm/core/domain/repositories/card_repository.dart';
 import 'package:bank_systm/core/domain/repositories/transaction_repository.dart';
 import 'package:bank_systm/core/errors/banking_failure.dart';
 import 'package:bank_systm/core/errors/result.dart';
@@ -35,6 +38,34 @@ import 'package:go_router/go_router.dart';
 import 'package:hive/hive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' as supabase;
+
+class _StubRemoteCardRepository implements CardRepository {
+  FutureOr<Result<List<VirtualCard>>> Function()? onGetCards;
+
+  _StubRemoteCardRepository({this.onGetCards});
+
+  @override
+  Future<Result<List<VirtualCard>>> getCards() async {
+    if (onGetCards != null) {
+      return onGetCards!();
+    }
+    return const Success<List<VirtualCard>>(<VirtualCard>[]);
+  }
+
+  @override
+  Future<Result<VirtualCard>> createCustomCard({
+    required String accountId,
+    required String cardholderName,
+    required String idempotencyKey,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<Result<VirtualCard>> setCardStatus({
+    required String cardId,
+    required VirtualCardStatus status,
+    required String idempotencyKey,
+  }) => throw UnimplementedError();
+}
 
 class _FakeGoTrueAuthClient implements supabase.GoTrueClient {
   final StreamController<supabase.AuthState> controller;
@@ -164,21 +195,35 @@ class _StubRemoteAuthRepository implements AuthRepository {
 
 class _StubRemoteAccountRepository implements AccountRepository {
   BankAccount? account;
+  FutureOr<Result<BankAccount?>> Function()? onGetCurrentAccount;
+  FutureOr<Result<List<BankAccount>>> Function()? onGetAccounts;
 
-  _StubRemoteAccountRepository({this.account});
+  _StubRemoteAccountRepository({
+    this.account,
+    this.onGetCurrentAccount,
+    this.onGetAccounts,
+  });
 
   @override
   Future<Result<bool>> isCurrentUserAdmin() async => const Success<bool>(false);
 
   @override
-  Future<Result<BankAccount?>> getCurrentAccount() async =>
-      Success<BankAccount?>(account);
+  Future<Result<BankAccount?>> getCurrentAccount() async {
+    if (onGetCurrentAccount != null) {
+      return onGetCurrentAccount!();
+    }
+    return Success<BankAccount?>(account);
+  }
 
   @override
-  Future<Result<List<BankAccount>>> getAccounts() async =>
-      Success<List<BankAccount>>(
-        account == null ? const <BankAccount>[] : <BankAccount>[account!],
-      );
+  Future<Result<List<BankAccount>>> getAccounts() async {
+    if (onGetAccounts != null) {
+      return onGetAccounts!();
+    }
+    return Success<List<BankAccount>>(
+      account == null ? const <BankAccount>[] : <BankAccount>[account!],
+    );
+  }
 
   @override
   Future<Result<BankAccount>> getAccountById({
@@ -626,6 +671,9 @@ void main() {
               authRepositoryProvider.overrideWithValue(authRepo),
               accountRepositoryProvider.overrideWithValue(accountRepo),
               transactionRepositoryProvider.overrideWithValue(txRepo),
+              cardRepositoryProvider.overrideWithValue(
+                _StubRemoteCardRepository(),
+              ),
             ],
             child: const NovaBankApp(),
           ),
@@ -669,6 +717,9 @@ void main() {
               authRepositoryProvider.overrideWithValue(authRepo),
               accountRepositoryProvider.overrideWithValue(accountRepo),
               transactionRepositoryProvider.overrideWithValue(txRepo),
+              cardRepositoryProvider.overrideWithValue(
+                _StubRemoteCardRepository(),
+              ),
             ],
             child: const NovaBankApp(),
           ),
@@ -792,6 +843,21 @@ void main() {
         );
         final accountRepo = _StubRemoteAccountRepository(account: account);
         final txRepo = _StubRemoteTransactionRepository();
+        final cardRepo = _StubRemoteCardRepository(
+          onGetCards: () => Success<List<VirtualCard>>(<VirtualCard>[
+            VirtualCard(
+              id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+              ownerUserId: sdkUser.id,
+              accountId: account.id,
+              kind: VirtualCardKind.defaultCard,
+              displayNumber: 'NV-DEMO-1111-2222',
+              last4: '2222',
+              expiryMonth: 12,
+              expiryYear: 2030,
+              createdAt: DateTime.utc(2026, 12, 3),
+            ),
+          ]),
+        );
 
         await tester.pumpWidget(
           ProviderScope(
@@ -805,6 +871,7 @@ void main() {
               supabaseClientProvider.overrideWithValue(fakeClient),
               accountRepositoryProvider.overrideWithValue(accountRepo),
               transactionRepositoryProvider.overrideWithValue(txRepo),
+              cardRepositoryProvider.overrideWithValue(cardRepo),
               initialAuthNavigationStatusProvider.overrideWithValue(
                 AuthNavigationStatus.authenticated,
               ),
@@ -828,8 +895,17 @@ void main() {
           (_, _) {},
         );
         final txSub = container.listen(transactionHistoryProvider, (_, _) {});
+        final cardsSub = container.listen(cardsProvider, (_, _) {});
+        final activeAccountsSub = container.listen(
+          activeAccountsProvider,
+          (_, _) {},
+        );
         addTearDown(accountSub.close);
         addTearDown(txSub.close);
+        addTearDown(cardsSub.close);
+        addTearDown(activeAccountsSub.close);
+        expect(container.read(cardsProvider).cards, hasLength(1));
+        expect(container.read(activeAccountsProvider).accounts, hasLength(1));
         final initialEpoch = container.read(authSessionEpochProvider);
 
         controller.add(
@@ -842,6 +918,14 @@ void main() {
         expect(container.read(accountDashboardProvider).account, isNull);
         expect(container.read(accountDashboardProvider).isLoading, isFalse);
         expect(container.read(transactionHistoryProvider).items, isEmpty);
+        expect(container.read(cardsProvider).cards, isEmpty);
+        expect(container.read(cardsProvider).isLoading, isFalse);
+        expect(container.read(cardsProvider).failure, isNull);
+        expect(container.read(activeAccountsProvider).accounts, isEmpty);
+        expect(
+          container.read(activeAccountsProvider).defaultSelectedAccountId,
+          isNull,
+        );
         // Teardown must not bump session epoch and trigger spurious refetches.
         expect(container.read(authSessionEpochProvider), initialEpoch);
 
@@ -850,6 +934,288 @@ void main() {
         ).go(AppRoutes.dashboardPath);
         await tester.pumpAndSettle();
         expect(find.byType(LoginScreen), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '1a. external Remote sign-out safely ignores uninitialized providers and explicitly clears cards/activeAccounts even when account is already null',
+      (tester) async {
+        final controller = StreamController<supabase.AuthState>.broadcast();
+        addTearDown(controller.close);
+        final fakeAuthClient = _FakeGoTrueAuthClient(controller: controller);
+        final fakeClient = _FakeRemoteSupabaseClient(fakeAuthClient);
+        final accountRepo = _StubRemoteAccountRepository(
+          onGetCurrentAccount: () =>
+              const Failure<BankAccount?>(NetworkFailure()),
+        );
+        final txRepo = _StubRemoteTransactionRepository();
+        final cardRepo = _StubRemoteCardRepository();
+
+        // Part A: Uninitialized dashboard/card providers do not throw on signedOut.
+        final uninitializedContainer = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+            supabaseClientProvider.overrideWithValue(fakeClient),
+            accountRepositoryProvider.overrideWithValue(accountRepo),
+            transactionRepositoryProvider.overrideWithValue(txRepo),
+            cardRepositoryProvider.overrideWithValue(cardRepo),
+            initialAuthNavigationStatusProvider.overrideWithValue(
+              AuthNavigationStatus.authenticated,
+            ),
+          ],
+        );
+        addTearDown(uninitializedContainer.dispose);
+        expect(
+          uninitializedContainer.read(authNavigationProvider),
+          AuthNavigationStatus.authenticated,
+        );
+        expect(uninitializedContainer.read(cardsProvider.exists), isFalse);
+        expect(
+          uninitializedContainer.read(activeAccountsProvider.exists),
+          isFalse,
+        );
+
+        controller.add(
+          const supabase.AuthState(supabase.AuthChangeEvent.signedOut, null),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(
+          uninitializedContainer.read(authNavigationProvider),
+          AuthNavigationStatus.unauthenticatedHasUsers,
+        );
+
+        // Part B: With account == null (failed load) and initialized card/activeAccounts
+        // listeners holding error/stale state, signedOut still resets both to idle.
+        final signOutController =
+            StreamController<supabase.AuthState>.broadcast();
+        addTearDown(signOutController.close);
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+            supabaseClientProvider.overrideWithValue(
+              _FakeRemoteSupabaseClient(
+                _FakeGoTrueAuthClient(controller: signOutController),
+              ),
+            ),
+            accountRepositoryProvider.overrideWithValue(accountRepo),
+            transactionRepositoryProvider.overrideWithValue(txRepo),
+            cardRepositoryProvider.overrideWithValue(cardRepo),
+            initialAuthNavigationStatusProvider.overrideWithValue(
+              AuthNavigationStatus.authenticated,
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          container.read(authNavigationProvider),
+          AuthNavigationStatus.authenticated,
+        );
+        final accountSub = container.listen(
+          accountDashboardProvider,
+          (_, _) {},
+        );
+        final cardsSub = container.listen(cardsProvider, (_, _) {});
+        final activeSub = container.listen(activeAccountsProvider, (_, _) {});
+        addTearDown(accountSub.close);
+        addTearDown(cardsSub.close);
+        addTearDown(activeSub.close);
+        await tester.pump();
+        await tester.pump();
+
+        expect(container.read(accountDashboardProvider).account, isNull);
+        expect(
+          container.read(accountDashboardProvider).failure,
+          isA<NetworkFailure>(),
+        );
+
+        // Populate failure state into cardsProvider and activeAccountsProvider directly
+        // via refresh failures while account remains null.
+        cardRepo.onGetCards = () =>
+            const Failure<List<VirtualCard>>(NetworkFailure());
+        accountRepo.onGetAccounts = () =>
+            const Failure<List<BankAccount>>(NetworkFailure());
+        await container.read(cardsProvider.notifier).refresh();
+        await container.read(activeAccountsProvider.notifier).refresh();
+        expect(container.read(cardsProvider).failure, isA<NetworkFailure>());
+        expect(
+          container.read(activeAccountsProvider).failure,
+          isA<NetworkFailure>(),
+        );
+
+        signOutController.add(
+          const supabase.AuthState(supabase.AuthChangeEvent.signedOut, null),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(
+          container.read(authNavigationProvider),
+          AuthNavigationStatus.unauthenticatedHasUsers,
+        );
+        expect(container.read(cardsProvider).failure, isNull);
+        expect(container.read(cardsProvider).isLoading, isFalse);
+        expect(container.read(cardsProvider).cards, isEmpty);
+        expect(container.read(activeAccountsProvider).failure, isNull);
+        expect(container.read(activeAccountsProvider).isLoading, isFalse);
+        expect(container.read(activeAccountsProvider).accounts, isEmpty);
+      },
+    );
+
+    testWidgets(
+      '1b. sign-out while card load is in flight prevents stale User 1 leakage into User 2 session',
+      (tester) async {
+        final user1 = _fakeSdkUser(
+          id: '11111111-1111-4111-8111-111111111111',
+          email: 'user1@example.com',
+        );
+        final user2 = _fakeSdkUser(
+          id: '22222222-2222-4222-8222-222222222222',
+          email: 'user2@example.com',
+        );
+        final controller = StreamController<supabase.AuthState>.broadcast();
+        addTearDown(controller.close);
+        final fakeAuthClient = _FakeGoTrueAuthClient(
+          controller: controller,
+          sessionToReturn: _FakeRemoteSession(user1),
+        );
+        final fakeClient = _FakeRemoteSupabaseClient(fakeAuthClient);
+
+        final user1Account = BankAccount(
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          ownerUserId: user1.id,
+          accountNumber: 'NB-311111',
+          balance: usd(100000),
+          status: BankAccountStatus.active,
+        );
+        final user2Account = BankAccount(
+          id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          ownerUserId: user2.id,
+          accountNumber: 'NB-322222',
+          balance: usd(420000),
+          status: BankAccountStatus.active,
+        );
+        final user1Card = VirtualCard(
+          id: 'cccccccc-cccc-4ccc-8ccc-111111111111',
+          ownerUserId: user1.id,
+          accountId: user1Account.id,
+          kind: VirtualCardKind.defaultCard,
+          displayNumber: 'NV-DEMO-1111-1111',
+          last4: '1111',
+          expiryMonth: 12,
+          expiryYear: 2030,
+          createdAt: DateTime.utc(2026, 12, 3),
+        );
+        final user2Card = VirtualCard(
+          id: 'dddddddd-dddd-4ddd-8ddd-222222222222',
+          ownerUserId: user2.id,
+          accountId: user2Account.id,
+          kind: VirtualCardKind.defaultCard,
+          displayNumber: 'NV-DEMO-2222-2222',
+          last4: '2222',
+          expiryMonth: 12,
+          expiryYear: 2030,
+          createdAt: DateTime.utc(2026, 12, 3, 1),
+        );
+
+        final user1CardsCompleter = Completer<Result<List<VirtualCard>>>();
+        var activeUserNumber = 1;
+
+        final accountRepo = _StubRemoteAccountRepository(
+          onGetCurrentAccount: () => Success<BankAccount?>(
+            activeUserNumber == 1 ? user1Account : user2Account,
+          ),
+          onGetAccounts: () => Success<List<BankAccount>>(<BankAccount>[
+            activeUserNumber == 1 ? user1Account : user2Account,
+          ]),
+        );
+        final cardRepo = _StubRemoteCardRepository(
+          onGetCards: () {
+            if (activeUserNumber == 1) {
+              return user1CardsCompleter.future;
+            }
+            return Success<List<VirtualCard>>(<VirtualCard>[user2Card]);
+          },
+        );
+        final txRepo = _StubRemoteTransactionRepository();
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              backendModeProvider.overrideWithValue(BackendMode.remote),
+              mockBankingApiProvider.overrideWith(
+                (ref) => throw StateError(
+                  'Remote mode must never use MockBankingApi',
+                ),
+              ),
+              supabaseClientProvider.overrideWithValue(fakeClient),
+              accountRepositoryProvider.overrideWithValue(accountRepo),
+              transactionRepositoryProvider.overrideWithValue(txRepo),
+              cardRepositoryProvider.overrideWithValue(cardRepo),
+              initialAuthNavigationStatusProvider.overrideWithValue(
+                AuthNavigationStatus.authenticated,
+              ),
+              appRouterInitialLocationProvider.overrideWithValue(
+                AppRoutes.dashboardPath,
+              ),
+            ],
+            child: const NovaBankApp(),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byType(DashboardScreen), findsOneWidget);
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(DashboardScreen)),
+        );
+        final cardsSub = container.listen(cardsProvider, (_, _) {});
+        final activeSub = container.listen(activeAccountsProvider, (_, _) {});
+        addTearDown(cardsSub.close);
+        addTearDown(activeSub.close);
+
+        // User 1 card request is still in flight.
+        expect(container.read(cardsProvider).isLoading, isTrue);
+
+        // External Remote sign-out occurs before User 1 cards complete.
+        controller.add(
+          const supabase.AuthState(supabase.AuthChangeEvent.signedOut, null),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(container.read(cardsProvider).cards, isEmpty);
+        expect(container.read(cardsProvider).isLoading, isFalse);
+        expect(container.read(activeAccountsProvider).accounts, isEmpty);
+
+        // Stale User 1 cards response resolves after sign-out — must NOT repopulate.
+        user1CardsCompleter.complete(
+          Success<List<VirtualCard>>(<VirtualCard>[user1Card]),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(container.read(cardsProvider).cards, isEmpty);
+
+        // User 2 signs in -> loads ONLY User 2 cards and active accounts.
+        activeUserNumber = 2;
+        final user2Session = _FakeRemoteSession(user2);
+        fakeAuthClient.sessionToReturn = user2Session;
+        controller.add(
+          supabase.AuthState(supabase.AuthChangeEvent.signedIn, user2Session),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(DashboardScreen), findsOneWidget);
+        expect(find.text('USD 4200.00'), findsOneWidget);
+        expect(
+          container.read(cardsProvider).cards,
+          equals(<VirtualCard>[user2Card]),
+        );
+        expect(
+          container.read(activeAccountsProvider).accounts.single.id,
+          user2Account.id,
+        );
       },
     );
 
@@ -885,6 +1251,9 @@ void main() {
               supabaseClientProvider.overrideWithValue(fakeClient),
               accountRepositoryProvider.overrideWithValue(accountRepo),
               transactionRepositoryProvider.overrideWithValue(txRepo),
+              cardRepositoryProvider.overrideWithValue(
+                _StubRemoteCardRepository(),
+              ),
               initialAuthNavigationStatusProvider.overrideWithValue(
                 AuthNavigationStatus.unauthenticatedHasUsers,
               ),
@@ -950,6 +1319,9 @@ void main() {
               transactionRepositoryProvider.overrideWithValue(
                 _StubRemoteTransactionRepository(),
               ),
+              cardRepositoryProvider.overrideWithValue(
+                _StubRemoteCardRepository(),
+              ),
             ],
             child: const NovaBankApp(),
           ),
@@ -1012,6 +1384,9 @@ void main() {
               ),
               transactionRepositoryProvider.overrideWithValue(
                 _StubRemoteTransactionRepository(),
+              ),
+              cardRepositoryProvider.overrideWithValue(
+                _StubRemoteCardRepository(),
               ),
               initialAuthNavigationStatusProvider.overrideWithValue(
                 AuthNavigationStatus.authenticated,
