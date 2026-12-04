@@ -1,5 +1,5 @@
 name: bank_systm
-description: "A Flutter banking simulation app built with Clean Architecture, Riverpod, and a persistent mock backend."
+description: "A full-stack Flutter banking application built with Clean Architecture, Riverpod, GoRouter, and Supabase, featuring secure authentication, banking operations, and demo virtual cards."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
