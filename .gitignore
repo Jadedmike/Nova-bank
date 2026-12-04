@@ -49,3 +49,8 @@ app.*.map.json
 android/key.properties
 *.jks
 *.keystore
+
+# Local environment files (keep .env.example trackable)
+.env
+.env.*
+!.env.example

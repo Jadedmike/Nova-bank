@@ -545,8 +545,8 @@ void main() {
         expect(
           aliceHistory.map((tx) => tx.type).toList(),
           equals([
-            BankTransactionType.transferCredit,
             BankTransactionType.transferDebit,
+            BankTransactionType.transferCredit,
             BankTransactionType.withdrawal,
             BankTransactionType.deposit,
           ]),
@@ -1463,6 +1463,331 @@ void main() {
           ((xyzState['accounts'] as Map)['NB-100001']
               as Map)['balanceMinorUnits'],
           100000,
+        );
+      },
+    );
+
+    test(
+      'supports email registration, normalization, duplicate_email conflict, and email login',
+      () async {
+        final invalidEmail = await api.register(
+          email: 'not-an-email',
+          password: 'secret123',
+        );
+        expect(
+          invalidEmail.failureOrNull,
+          const ValidationFailure(field: 'email', code: 'invalid'),
+        );
+
+        final registered = await api.register(
+          email: '  Alice@Example.COM  ',
+          username: 'Alice',
+          password: 'secret123',
+        );
+        final alice = registered.valueOrNull!;
+        expect(alice.email, 'Alice@Example.COM');
+        expect(alice.username, 'Alice');
+
+        final duplicate = await api.register(
+          email: 'alice@example.com',
+          password: 'anotherPassword',
+        );
+        expect(
+          duplicate.failureOrNull,
+          const ConflictFailure(resource: 'user', code: 'duplicate_email'),
+        );
+
+        await api.logout();
+
+        final loggedIn = await api.login(
+          email: '  ALICE@example.com ',
+          password: 'secret123',
+        );
+        expect(loggedIn.valueOrNull, equals(alice));
+      },
+    );
+
+    test(
+      'loads legacy username-only Hive user record without fabricating an email',
+      () async {
+        final seededState = await store.readState();
+        final accounts = Map<String, dynamic>.from(
+          seededState['accounts'] as Map<String, dynamic>,
+        );
+        accounts['NB-200001'] = <String, dynamic>{
+          'id': 'NB-200001',
+          'ownerUserId': 'usr-legacy',
+          'balanceMinorUnits': 500000,
+          'currencyCode': 'USD',
+        };
+        final transactionsByAccount = Map<String, dynamic>.from(
+          seededState['transactionsByAccount'] as Map<String, dynamic>,
+        );
+        transactionsByAccount['NB-200001'] = <dynamic>[];
+
+        await box.put(MockBankStore.stateKey, <String, dynamic>{
+          ...seededState,
+          'users': <String, dynamic>{
+            'usr-legacy': <String, dynamic>{
+              'id': 'usr-legacy',
+              'username': 'LegacyAlice',
+              'normalizedUsername': 'legacyalice',
+              'passwordHash': 'legacy-hash',
+            },
+          },
+          'accounts': accounts,
+          'transactionsByAccount': transactionsByAccount,
+          'activeSessionUserId': 'usr-legacy',
+        });
+
+        final legacyStore = MockBankStore(box: box, config: store.config);
+        final legacyApi = MockBankingApi(store: legacyStore);
+        await legacyApi.initialize();
+
+        final currentUser = (await legacyApi.getCurrentUser()).valueOrNull!;
+        expect(currentUser.id, 'usr-legacy');
+        expect(currentUser.email, isNull);
+        expect(currentUser.username, 'LegacyAlice');
+        expect(currentUser.displayIdentity, 'LegacyAlice');
+      },
+    );
+
+    test(
+      'idempotencyKey prevents duplicate deposit, withdraw, and transfer mutations and rejects mismatched reuse',
+      () async {
+        await api.register(email: 'alice@example.com', password: 'secret123');
+
+        // Deposit idempotency
+        final dep1 = await api.deposit(
+          amount: Money.fromMinorUnits(10000, currencyCode: 'USD'),
+          idempotencyKey: 'dep-key-1',
+        );
+        final dep2 = await api.deposit(
+          amount: Money.fromMinorUnits(10000, currencyCode: 'USD'),
+          idempotencyKey: 'dep-key-1',
+        );
+        expect(dep1.valueOrNull?.balance.minorUnits, 510000);
+        expect(dep2.valueOrNull?.balance.minorUnits, 510000);
+
+        // Withdraw idempotency
+        final wd1 = await api.withdraw(
+          amount: Money.fromMinorUnits(5000, currencyCode: 'USD'),
+          idempotencyKey: 'wd-key-1',
+        );
+        final wd2 = await api.withdraw(
+          amount: Money.fromMinorUnits(5000, currencyCode: 'USD'),
+          idempotencyKey: 'wd-key-1',
+        );
+        expect(wd1.valueOrNull?.balance.minorUnits, 505000);
+        expect(wd2.valueOrNull?.balance.minorUnits, 505000);
+
+        // Transfer idempotency
+        final tr1 = await api.transfer(
+          recipientAccountId: 'NB-100001',
+          amount: Money.fromMinorUnits(2500, currencyCode: 'USD'),
+          idempotencyKey: 'tr-key-1',
+        );
+        final tr2 = await api.transfer(
+          recipientAccountId: 'NB-100001',
+          amount: Money.fromMinorUnits(2500, currencyCode: 'USD'),
+          idempotencyKey: 'tr-key-1',
+        );
+        expect(tr1.valueOrNull?.transferId, tr2.valueOrNull?.transferId);
+        expect(
+          (await api.getCurrentAccount()).valueOrNull?.balance.minorUnits,
+          502500,
+        );
+
+        final txList = (await api.getTransactions(
+          accountId: 'NB-200001',
+        )).valueOrNull!;
+        expect(txList, hasLength(3));
+
+        // Same key with different amount -> conflict
+        final diffAmount = await api.deposit(
+          amount: Money.fromMinorUnits(20000, currencyCode: 'USD'),
+          idempotencyKey: 'dep-key-1',
+        );
+        expect(
+          diffAmount.failureOrNull,
+          const ConflictFailure(
+            resource: 'idempotency_key',
+            code: 'idempotency_key_reused',
+          ),
+        );
+
+        // Same key with different operation -> conflict
+        final diffOperation = await api.withdraw(
+          amount: Money.fromMinorUnits(10000, currencyCode: 'USD'),
+          idempotencyKey: 'dep-key-1',
+        );
+        expect(
+          diffOperation.failureOrNull,
+          const ConflictFailure(
+            resource: 'idempotency_key',
+            code: 'idempotency_key_reused',
+          ),
+        );
+
+        // Failed operation does NOT reserve key
+        final failedWd = await api.withdraw(
+          amount: Money.fromMinorUnits(9999999, currencyCode: 'USD'),
+          idempotencyKey: 'retry-key-1',
+        );
+        expect(failedWd.failureOrNull, isA<InsufficientFundsFailure>());
+
+        final retriedWd = await api.withdraw(
+          amount: Money.fromMinorUnits(1000, currencyCode: 'USD'),
+          idempotencyKey: 'retry-key-1',
+        );
+        expect(retriedWd.valueOrNull?.balance.minorUnits, 501500);
+      },
+    );
+
+    test(
+      'persistence failure does not cache Success and allows retry with the same idempotencyKey',
+      () async {
+        final failingBox = _ApiFailingWriteBox(box);
+        final failingStore = MockBankStore(
+          box: failingBox,
+          config: store.config,
+        );
+        final failingApi = MockBankingApi(
+          store: failingStore,
+          clock: () => DateTime.utc(2026, 11, 20, 12, 0),
+          accountIdGenerator: () => 'NB-300001',
+          idGenerator: (prefix) => '$prefix-fail-test',
+        );
+        await failingApi.initialize();
+        await failingApi.register(
+          email: 'retry@example.com',
+          password: 'secret123',
+        );
+
+        final initialAccount =
+            (await failingApi.getCurrentAccount()).valueOrNull!;
+        final initialBalance = initialAccount.balance.minorUnits;
+        final initialTxCount = (await failingApi.getTransactions(
+          accountId: initialAccount.id,
+        )).valueOrNull!.length;
+
+        // 3. Force the underlying Hive write to fail.
+        failingBox.writeError = HiveError('simulated disk write failure');
+        final failedDeposit = await failingApi.deposit(
+          amount: Money.fromMinorUnits(10000, currencyCode: 'USD'),
+          idempotencyKey: 'fail-retry-key',
+        );
+
+        // 4-5. StorageFailure is returned and financial state remains unchanged.
+        expect(failedDeposit.failureOrNull, isA<StorageFailure>());
+        expect(
+          (await failingApi.getCurrentAccount())
+              .valueOrNull!
+              .balance
+              .minorUnits,
+          initialBalance,
+        );
+        expect(
+          (await failingApi.getTransactions(
+            accountId: initialAccount.id,
+          )).valueOrNull!,
+          hasLength(initialTxCount),
+        );
+
+        // 6-8. Restore storage and retry with the same key; succeeds once.
+        failingBox.writeError = null;
+        final retryDeposit = await failingApi.deposit(
+          amount: Money.fromMinorUnits(10000, currencyCode: 'USD'),
+          idempotencyKey: 'fail-retry-key',
+        );
+        expect(retryDeposit, isA<Success<BankAccount>>());
+        expect(
+          retryDeposit.valueOrNull!.balance.minorUnits,
+          initialBalance + 10000,
+        );
+        expect(
+          (await failingApi.getTransactions(
+            accountId: initialAccount.id,
+          )).valueOrNull!,
+          hasLength(initialTxCount + 1),
+        );
+
+        // 9-10. Submitting again replays the cached Success without another mutation.
+        final replayDeposit = await failingApi.deposit(
+          amount: Money.fromMinorUnits(10000, currencyCode: 'USD'),
+          idempotencyKey: 'fail-retry-key',
+        );
+        expect(replayDeposit, equals(retryDeposit));
+        expect(
+          (await failingApi.getCurrentAccount())
+              .valueOrNull!
+              .balance
+              .minorUnits,
+          initialBalance + 10000,
+        );
+        expect(
+          (await failingApi.getTransactions(
+            accountId: initialAccount.id,
+          )).valueOrNull!,
+          hasLength(initialTxCount + 1),
+        );
+      },
+    );
+
+    test(
+      'concurrent duplicate requests with the same idempotencyKey execute once and different keys remain independent',
+      () async {
+        await api.register(
+          email: 'concurrent@example.com',
+          password: 'secret123',
+        );
+
+        final results = await Future.wait<Result<TransferReceipt>>(
+          List<Future<Result<TransferReceipt>>>.generate(
+            5,
+            (_) => api.transfer(
+              recipientAccountId: 'NB-100001',
+              amount: Money.fromMinorUnits(10000, currencyCode: 'USD'),
+              idempotencyKey: 'concurrent-tr-key',
+            ),
+          ),
+        );
+
+        final firstReceipt = results.first.valueOrNull!;
+        for (final result in results) {
+          expect(result, isA<Success<TransferReceipt>>());
+          expect(result.valueOrNull, equals(firstReceipt));
+        }
+
+        final accountAfter = (await api.getCurrentAccount()).valueOrNull!;
+        expect(accountAfter.balance.minorUnits, 490000);
+
+        final txsAfter = (await api.getTransactions(
+          accountId: accountAfter.id,
+        )).valueOrNull!;
+        expect(txsAfter, hasLength(1));
+
+        // Different keys remain independent even when submitted concurrently.
+        final independentResults = await Future.wait<Result<BankAccount>>([
+          api.deposit(
+            amount: Money.fromMinorUnits(2500, currencyCode: 'USD'),
+            idempotencyKey: 'indep-key-1',
+          ),
+          api.deposit(
+            amount: Money.fromMinorUnits(3500, currencyCode: 'USD'),
+            idempotencyKey: 'indep-key-2',
+          ),
+        ]);
+
+        expect(independentResults[0], isA<Success<BankAccount>>());
+        expect(independentResults[1], isA<Success<BankAccount>>());
+        expect(
+          (await api.getCurrentAccount()).valueOrNull!.balance.minorUnits,
+          496000,
+        );
+        expect(
+          (await api.getTransactions(accountId: accountAfter.id)).valueOrNull!,
+          hasLength(3),
         );
       },
     );

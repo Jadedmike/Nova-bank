@@ -18,11 +18,16 @@ class PrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 56,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(
+        minWidth: double.infinity,
+        minHeight: 56,
+      ),
       child: ElevatedButton(
         onPressed: isLoading ? null : onPressed,
+        style: ElevatedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
@@ -38,7 +43,9 @@ class PrimaryButton extends StatelessWidget {
               ),
               const SizedBox(width: 10),
             ],
-            Flexible(child: Text(text, overflow: TextOverflow.ellipsis)),
+            Flexible(
+              child: Text(text, textAlign: TextAlign.center, softWrap: true),
+            ),
           ],
         ),
       ),

@@ -258,8 +258,9 @@ void main() {
         final accounts = firstRead['accounts'] as Map<String, dynamic>;
         (accounts['NB-100001'] as Map<String, dynamic>)['balanceMinorUnits'] =
             9999999;
-        (firstRead['transactionsByAccount']
-                as Map<String, dynamic>)['NB-100001']
+        ((firstRead['transactionsByAccount']
+                    as Map<String, dynamic>)['NB-100001']
+                as List<dynamic>)
             .add(<String, dynamic>{'id': 'tampered'});
 
         final secondRead = await store.readState();

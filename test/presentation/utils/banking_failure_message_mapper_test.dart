@@ -116,25 +116,25 @@ void main() {
       () {
         expect(
           BankingFailureMessageMapper.forLogin(unauthenticatedFailure),
-          'Invalid username or password',
+          'Invalid email or password',
         );
         expect(
           BankingFailureMessageMapper.forLogin(
             const ValidationFailure(field: 'username', code: 'empty'),
           ),
-          'Invalid username or password',
+          'Invalid email or password',
         );
         expect(
           BankingFailureMessageMapper.forLogin(
             const ValidationFailure(field: 'password', code: 'too_short'),
           ),
-          'Invalid username or password',
+          'Invalid email or password',
         );
         expect(
           BankingFailureMessageMapper.forLogin(
             const ValidationFailure(field: 'other', code: 'invalid'),
           ),
-          'Invalid username or password',
+          'Invalid email or password',
         );
       },
     );
@@ -294,5 +294,127 @@ void main() {
         'Unable to verify account status. Please try again.',
       );
     });
+  });
+
+  group('BankingFailureMessageMapper PHASE-02.1 variants', () {
+    const networkFailure = NetworkFailure();
+    const timeoutFailure = TimeoutFailure(operation: 'transfer');
+
+    test('maps NetworkFailure and TimeoutFailure across all four mappers', () {
+      expect(
+        BankingFailureMessageMapper.forDashboard(networkFailure),
+        BankingFailureMessageMapper.networkErrorMessage,
+      );
+      expect(
+        BankingFailureMessageMapper.forLogin(networkFailure),
+        BankingFailureMessageMapper.networkErrorMessage,
+      );
+      expect(
+        BankingFailureMessageMapper.forRegister(networkFailure),
+        BankingFailureMessageMapper.networkErrorMessage,
+      );
+      expect(
+        BankingFailureMessageMapper.forSplash(networkFailure),
+        BankingFailureMessageMapper.networkErrorMessage,
+      );
+
+      expect(
+        BankingFailureMessageMapper.forDashboard(timeoutFailure),
+        BankingFailureMessageMapper.timeoutErrorMessage,
+      );
+      expect(
+        BankingFailureMessageMapper.forLogin(timeoutFailure),
+        BankingFailureMessageMapper.timeoutErrorMessage,
+      );
+      expect(
+        BankingFailureMessageMapper.forRegister(timeoutFailure),
+        BankingFailureMessageMapper.timeoutErrorMessage,
+      );
+      expect(
+        BankingFailureMessageMapper.forSplash(timeoutFailure),
+        BankingFailureMessageMapper.timeoutErrorMessage,
+      );
+    });
+
+    test(
+      'maps email validation, duplicate_email, and idempotency_key_reused',
+      () {
+        expect(
+          BankingFailureMessageMapper.forLogin(
+            const UnauthenticatedFailure(code: 'invalid_credentials'),
+          ),
+          'Invalid email or password',
+        );
+        expect(
+          BankingFailureMessageMapper.forLogin(
+            const ValidationFailure(field: 'email', code: 'invalid_format'),
+          ),
+          'Invalid email or password',
+        );
+        expect(
+          BankingFailureMessageMapper.forRegister(
+            const ConflictFailure(resource: 'user', code: 'duplicate_email'),
+          ),
+          'Email already exists',
+        );
+        expect(
+          BankingFailureMessageMapper.forRegister(
+            const ValidationFailure(field: 'email', code: 'empty'),
+          ),
+          'Email cannot be empty',
+        );
+        expect(
+          BankingFailureMessageMapper.forRegister(
+            const ValidationFailure(field: 'email', code: 'invalid_format'),
+          ),
+          'Enter a valid email address',
+        );
+        expect(
+          BankingFailureMessageMapper.forDashboard(
+            const ConflictFailure(
+              resource: 'idempotency_key',
+              code: 'idempotency_key_reused',
+            ),
+          ),
+          'Duplicate request conflict. Please start a new operation.',
+        );
+      },
+    );
+
+    test(
+      'maps email_not_confirmed, session_expired, rate_limited, and weak_password',
+      () {
+        expect(
+          BankingFailureMessageMapper.forLogin(
+            const UnauthenticatedFailure(code: 'email_not_confirmed'),
+          ),
+          'Please confirm your email before logging in.',
+        );
+        expect(
+          BankingFailureMessageMapper.forLogin(
+            const UnauthenticatedFailure(code: 'session_expired'),
+          ),
+          'Session expired. Please log in again.',
+        );
+        expect(
+          BankingFailureMessageMapper.forLogin(
+            const ConflictFailure(resource: 'auth', code: 'rate_limited'),
+          ),
+          'Too many attempts. Please wait a moment and try again.',
+        );
+        expect(
+          BankingFailureMessageMapper.forRegister(
+            const ConflictFailure(resource: 'auth', code: 'rate_limited'),
+          ),
+          'Too many attempts. Please wait a moment and try again.',
+        );
+        expect(
+          BankingFailureMessageMapper.forRegister(
+            const ValidationFailure(field: 'password', code: 'weak_password'),
+          ),
+          'Password does not meet security requirements',
+        );
+      },
+    );
   });
 }

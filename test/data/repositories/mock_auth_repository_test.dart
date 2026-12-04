@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:bank_systm/core/domain/entities/registration_result.dart';
 import 'package:bank_systm/core/domain/entities/user.dart';
 import 'package:bank_systm/core/domain/money.dart';
 import 'package:bank_systm/core/domain/repositories/auth_repository.dart';
@@ -14,16 +15,17 @@ import 'package:hive/hive.dart';
 
 class _SpyMockBankingApi implements MockBankingApi {
   final List<String> calls = <String>[];
+  String? lastEmail;
   String? lastUsername;
   String? lastPassword;
 
   Result<bool> hasRegisteredUsersResult = const Success<bool>(false);
   Result<User?> getCurrentUserResult = const Success<User?>(null);
   Result<User> registerResult = Success<User>(
-    User(id: 'usr-1', username: 'Alice'),
+    User(id: 'usr-1', email: 'alice@example.com'),
   );
   Result<User> loginResult = Success<User>(
-    User(id: 'usr-1', username: 'Alice'),
+    User(id: 'usr-1', email: 'alice@example.com'),
   );
   Result<void> logoutResult = Result.voidSuccess;
 
@@ -41,10 +43,12 @@ class _SpyMockBankingApi implements MockBankingApi {
 
   @override
   Future<Result<User>> register({
-    required String username,
+    String? email,
+    String? username,
     required String password,
   }) async {
     calls.add('register');
+    lastEmail = email;
     lastUsername = username;
     lastPassword = password;
     return registerResult;
@@ -52,10 +56,12 @@ class _SpyMockBankingApi implements MockBankingApi {
 
   @override
   Future<Result<User>> login({
-    required String username,
+    String? email,
+    String? username,
     required String password,
   }) async {
     calls.add('login');
+    lastEmail = email;
     lastUsername = username;
     lastPassword = password;
     return loginResult;
@@ -114,30 +120,43 @@ void main() {
       'forwards exact untrimmed register arguments without pre-validation and passes Success/Failure unchanged',
       () async {
         final successResult = Success<User>(
-          User(id: 'usr-1', username: 'Alice'),
+          User(id: 'usr-1', email: 'alice@example.com', username: 'Alice'),
         );
         spyApi.registerResult = successResult;
 
         final result = await repository.register(
+          email: '  Alice@Example.com  ',
           username: '  Alice  ',
           password: '  short ',
         );
 
         expect(spyApi.calls, equals(['register']));
+        expect(spyApi.lastEmail, '  Alice@Example.com  ');
         expect(spyApi.lastUsername, '  Alice  ');
         expect(spyApi.lastPassword, '  short ');
-        expect(identical(result, successResult), isTrue);
+        expect(
+          result,
+          Success<RegistrationResult>(
+            RegistrationAuthenticated(successResult.value),
+          ),
+        );
 
         const failureResult = Failure<User>(
-          ValidationFailure(field: 'username', code: 'empty'),
+          ValidationFailure(field: 'email', code: 'empty'),
         );
         spyApi.registerResult = failureResult;
 
-        final failed = await repository.register(username: '', password: '');
+        final failed = await repository.register(email: '', password: '');
         expect(spyApi.calls, equals(['register', 'register']));
-        expect(spyApi.lastUsername, '');
+        expect(spyApi.lastEmail, '');
+        expect(spyApi.lastUsername, isNull);
         expect(spyApi.lastPassword, '');
-        expect(identical(failed, failureResult), isTrue);
+        expect(
+          failed,
+          const Failure<RegistrationResult>(
+            ValidationFailure(field: 'email', code: 'empty'),
+          ),
+        );
       },
     );
 
@@ -145,17 +164,17 @@ void main() {
       'forwards exact untrimmed login arguments without pre-validation and passes Success/Failure unchanged',
       () async {
         final successResult = Success<User>(
-          User(id: 'usr-1', username: 'Alice'),
+          User(id: 'usr-1', email: 'alice@example.com'),
         );
         spyApi.loginResult = successResult;
 
         final result = await repository.login(
-          username: '  aLiCe ',
+          email: '  aLiCe@example.com ',
           password: 'secret123',
         );
 
         expect(spyApi.calls, equals(['login']));
-        expect(spyApi.lastUsername, '  aLiCe ');
+        expect(spyApi.lastEmail, '  aLiCe@example.com ');
         expect(spyApi.lastPassword, 'secret123');
         expect(identical(result, successResult), isTrue);
 
@@ -164,9 +183,9 @@ void main() {
         );
         spyApi.loginResult = failureResult;
 
-        final failed = await repository.login(username: '   ', password: '12');
+        final failed = await repository.login(email: '   ', password: '12');
         expect(spyApi.calls, equals(['login', 'login']));
-        expect(spyApi.lastUsername, '   ');
+        expect(spyApi.lastEmail, '   ');
         expect(spyApi.lastPassword, '12');
         expect(identical(failed, failureResult), isTrue);
       },
@@ -223,13 +242,17 @@ void main() {
         );
         expect(await repository.getCurrentUser(), const Success<User?>(null));
 
-        // 2. register() creates a user successfully.
+        // 2. register() creates a user and returns RegistrationAuthenticated.
         final registerResult = await repository.register(
+          email: 'Alice@example.com',
           username: 'Alice',
           password: 'secret123',
         );
-        expect(registerResult, isA<Success<User>>());
-        final alice = registerResult.valueOrNull!;
+        expect(registerResult, isA<Success<RegistrationResult>>());
+        expect(registerResult.valueOrNull, isA<RegistrationAuthenticated>());
+        final alice =
+            (registerResult.valueOrNull! as RegistrationAuthenticated).user;
+        expect(alice.email, 'Alice@example.com');
         expect(alice.username, 'Alice');
 
         // 3. getCurrentUser() returns the authenticated user.
@@ -241,12 +264,12 @@ void main() {
 
         // 4. Duplicate registration returns the expected ConflictFailure.
         final duplicateResult = await repository.register(
-          username: '  alice ',
+          email: '  alice@example.com ',
           password: 'anotherPassword',
         );
         expect(
           duplicateResult.failureOrNull,
-          const ConflictFailure(resource: 'user', code: 'duplicate_username'),
+          const ConflictFailure(resource: 'user', code: 'duplicate_email'),
         );
 
         // 5. logout() clears the active session.
@@ -264,7 +287,7 @@ void main() {
 
         // 8. Valid login succeeds.
         final loginResult = await repository.login(
-          username: ' alice ',
+          email: ' alice@example.com ',
           password: 'secret123',
         );
         expect(loginResult, Success<User>(alice));
@@ -272,7 +295,7 @@ void main() {
 
         // 9. Invalid login returns the expected UnauthenticatedFailure.
         final invalidLogin = await repository.login(
-          username: 'Alice',
+          email: 'alice@example.com',
           password: 'wrongPassword',
         );
         expect(

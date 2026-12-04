@@ -1,4 +1,7 @@
+import 'dart:ui' show Locale;
+
 import '../../core/errors/banking_failure.dart';
+import '../../l10n/generated/app_localizations.dart';
 
 /// Pure-Dart presentation mapper converting domain [BankingFailure] instances
 /// into context-specific user-facing message strings.
@@ -9,81 +12,122 @@ import '../../core/errors/banking_failure.dart';
 final class BankingFailureMessageMapper {
   BankingFailureMessageMapper._();
 
+  static final AppLocalizations _defaultL10n = lookupAppLocalizations(
+    const Locale('en'),
+  );
+
   /// Shared user-facing message for [StorageFailure] across all screens.
   static const String storageErrorMessage = 'Storage error. Please try again.';
 
+  /// Shared user-facing message for [NetworkFailure] across all screens.
+  static const String networkErrorMessage =
+      'Network unavailable. Please check your connection and try again.';
+
+  /// Shared user-facing message for [TimeoutFailure] across all screens.
+  static const String timeoutErrorMessage =
+      'Request timed out. Please try again.';
+
   /// Maps a [BankingFailure] to a user-facing message for `DashboardScreen`.
-  static String forDashboard(BankingFailure failure) {
+  static String forDashboard(BankingFailure failure, {AppLocalizations? l10n}) {
+    final loc = l10n ?? _defaultL10n;
     return switch (failure) {
-      InsufficientFundsFailure() => 'Insufficient balance',
+      InsufficientFundsFailure() => loc.errorInsufficientBalance,
       NotFoundFailure(resource: 'recipient_account') =>
-        'Recipient account not found',
-      NotFoundFailure() => 'Account not found',
-      ConflictFailure(code: 'self_transfer') =>
-        'Cannot transfer to the same account',
-      ValidationFailure(field: 'amount') => 'Enter valid amount',
-      ValidationFailure() => 'Enter valid data',
-      UnauthenticatedFailure() => 'Session expired. Please log in again.',
-      UnauthorizedFailure() => 'Unauthorized operation',
-      StorageFailure() => storageErrorMessage,
-      ConflictFailure() ||
-      UnexpectedFailure() => 'Operation failed. Please try again.',
+        loc.errorRecipientNotFound,
+      NotFoundFailure(resource: 'virtual_card') => loc.errorCardNotFound,
+      NotFoundFailure() => loc.errorAccountNotFound,
+      ConflictFailure(code: 'self_transfer') => loc.errorSelfTransfer,
+      ConflictFailure(code: 'account_not_active') => loc.errorAccountNotActive,
+      ConflictFailure(code: 'virtual_card_closed') => loc.errorCardClosed,
+      ConflictFailure(code: 'custom_card_limit_reached') =>
+        loc.maxCustomCardsReached,
+      ConflictFailure(code: 'idempotency_key_reused') =>
+        loc.errorDuplicateRequest,
+      ValidationFailure(field: 'amount') => loc.errorEnterValidAmount,
+      ValidationFailure(field: 'cardholderName') =>
+        loc.errorCardholderNameInvalid,
+      ValidationFailure() => loc.errorEnterValidData,
+      UnauthenticatedFailure() => loc.errorSessionExpired,
+      UnauthorizedFailure() => loc.errorUnauthorized,
+      StorageFailure() => loc.errorStorage,
+      NetworkFailure() => loc.errorNetwork,
+      TimeoutFailure() => loc.errorTimeout,
+      ConflictFailure() || UnexpectedFailure() => loc.errorOperationFailed,
     };
   }
 
   /// Maps a [BankingFailure] to a user-facing message for `LoginScreen`.
   ///
   /// Intentionally maps both [UnauthenticatedFailure] and [ValidationFailure]
-  /// to the generic `'Invalid username or password'` message to avoid leaking
-  /// whether the username or password failed validation.
-  static String forLogin(BankingFailure failure) {
+  /// to the generic invalid-credentials message to avoid leaking whether the
+  /// email or password failed validation.
+  static String forLogin(BankingFailure failure, {AppLocalizations? l10n}) {
+    final loc = l10n ?? _defaultL10n;
     return switch (failure) {
+      UnauthenticatedFailure(code: 'email_not_confirmed') =>
+        loc.errorEmailNotConfirmed,
+      UnauthenticatedFailure(code: 'session_expired') =>
+        loc.errorSessionExpired,
       UnauthenticatedFailure() ||
-      ValidationFailure() => 'Invalid username or password',
-      StorageFailure() => storageErrorMessage,
+      ValidationFailure() => loc.errorInvalidCredentials,
+      ConflictFailure(code: 'rate_limited') => loc.errorRateLimited,
+      StorageFailure() => loc.errorStorage,
+      NetworkFailure() => loc.errorNetwork,
+      TimeoutFailure() => loc.errorTimeout,
       UnauthorizedFailure() ||
       NotFoundFailure() ||
       InsufficientFundsFailure() ||
       ConflictFailure() ||
-      UnexpectedFailure() => 'Login failed. Please try again.',
+      UnexpectedFailure() => loc.errorLoginFailed,
     };
   }
 
   /// Maps a [BankingFailure] to a user-facing message for `RegisterScreen`.
-  static String forRegister(BankingFailure failure) {
+  static String forRegister(BankingFailure failure, {AppLocalizations? l10n}) {
+    final loc = l10n ?? _defaultL10n;
     return switch (failure) {
-      ConflictFailure(code: 'duplicate_username') => 'Username already exists',
+      ConflictFailure(code: 'duplicate_email') => loc.errorDuplicateEmail,
+      ConflictFailure(code: 'duplicate_username') => loc.errorDuplicateUsername,
+      ConflictFailure(code: 'rate_limited') => loc.errorRateLimited,
+      ValidationFailure(field: 'email', code: 'empty') => loc.errorEmailEmpty,
+      ValidationFailure(field: 'email') => loc.errorEmailInvalid,
       ValidationFailure(field: 'username', code: 'empty') =>
-        'Username cannot be empty',
+        loc.errorUsernameEmpty,
       ValidationFailure(field: 'username', code: 'too_short') =>
-        'Username must be at least 3 characters',
+        loc.errorUsernameTooShort,
       ValidationFailure(field: 'password', code: 'empty') =>
-        'Password cannot be empty',
+        loc.errorPasswordEmpty,
       ValidationFailure(field: 'password', code: 'too_short') =>
-        'Password must be at least 6 characters',
-      ValidationFailure() => 'Invalid registration details',
-      StorageFailure() => storageErrorMessage,
+        loc.errorPasswordTooShort,
+      ValidationFailure(field: 'password', code: 'weak_password') =>
+        loc.errorPasswordWeak,
+      ValidationFailure() => loc.errorInvalidRegistrationDetails,
+      StorageFailure() => loc.errorStorage,
+      NetworkFailure() => loc.errorNetwork,
+      TimeoutFailure() => loc.errorTimeout,
       ConflictFailure() ||
       UnauthenticatedFailure() ||
       UnauthorizedFailure() ||
       NotFoundFailure() ||
       InsufficientFundsFailure() ||
-      UnexpectedFailure() => 'Registration failed. Please try again.',
+      UnexpectedFailure() => loc.errorRegistrationFailed,
     };
   }
 
   /// Maps a [BankingFailure] to a user-facing message for `SplashScreen`.
-  static String forSplash(BankingFailure failure) {
+  static String forSplash(BankingFailure failure, {AppLocalizations? l10n}) {
+    final loc = l10n ?? _defaultL10n;
     return switch (failure) {
-      StorageFailure() => storageErrorMessage,
+      StorageFailure() => loc.errorStorage,
+      NetworkFailure() => loc.errorNetwork,
+      TimeoutFailure() => loc.errorTimeout,
       ValidationFailure() ||
       UnauthenticatedFailure() ||
       UnauthorizedFailure() ||
       NotFoundFailure() ||
       InsufficientFundsFailure() ||
       ConflictFailure() ||
-      UnexpectedFailure() =>
-        'Unable to verify account status. Please try again.',
+      UnexpectedFailure() => loc.errorSplashVerifyFailed,
     };
   }
 }

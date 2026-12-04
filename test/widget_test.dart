@@ -3,8 +3,14 @@ import 'dart:typed_data';
 
 import 'package:bank_systm/app/app.dart';
 import 'package:bank_systm/app/providers/banking_providers.dart';
+import 'package:bank_systm/app/router/app_router.dart';
+import 'package:bank_systm/app/router/app_routes.dart';
+import 'package:bank_systm/app/router/auth_navigation_notifier.dart';
+import 'package:bank_systm/core/domain/entities/admin_deposit_receipt.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
+import 'package:bank_systm/core/domain/entities/registration_result.dart';
+import 'package:bank_systm/core/domain/entities/transaction_pagination.dart';
 import 'package:bank_systm/core/domain/entities/transfer_receipt.dart';
 import 'package:bank_systm/core/domain/entities/user.dart';
 import 'package:bank_systm/core/domain/money.dart';
@@ -26,6 +32,7 @@ import 'package:bank_systm/presentation/screens/home/account_tab_view.dart';
 import 'package:bank_systm/presentation/screens/home/activity_tab_view.dart';
 import 'package:bank_systm/presentation/screens/home/dashboard_screen.dart';
 import 'package:bank_systm/presentation/screens/splash/splash_screen.dart';
+import 'package:bank_systm/presentation/utils/banking_failure_message_mapper.dart';
 import 'package:bank_systm/presentation/widgets/ambient_background.dart';
 import 'package:bank_systm/presentation/widgets/glass_container.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,14 +49,14 @@ class _ControlledAuthRepository implements AuthRepository {
 
   Completer<Result<User?>>? pendingGetCurrentUser;
   Completer<Result<bool>>? pendingHasRegisteredUsers;
-  Completer<Result<User>>? pendingRegister;
+  Completer<Result<RegistrationResult>>? pendingRegister;
   Completer<Result<User>>? pendingLogin;
   Completer<Result<void>>? pendingLogout;
 
   Result<bool> hasRegisteredUsersResult = const Success<bool>(false);
   Result<User?> getCurrentUserResult = const Success<User?>(null);
-  Result<User> registerResult = Success<User>(
-    User(id: 'usr-1', username: 'Alice'),
+  Result<RegistrationResult> registerResult = Success<RegistrationResult>(
+    RegistrationAuthenticated(User(id: 'usr-1', username: 'Alice')),
   );
   Result<User> loginResult = Success<User>(
     User(id: 'usr-1', username: 'Alice'),
@@ -77,21 +84,22 @@ class _ControlledAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<Result<User>> register({
-    required String username,
+  Future<Result<RegistrationResult>> register({
+    required String email,
     required String password,
+    String? username,
   }) {
     registerCalls += 1;
     final pending = pendingRegister;
     if (pending != null) {
       return pending.future;
     }
-    return Future<Result<User>>.value(registerResult);
+    return Future<Result<RegistrationResult>>.value(registerResult);
   }
 
   @override
   Future<Result<User>> login({
-    required String username,
+    required String email,
     required String password,
   }) {
     loginCalls += 1;
@@ -113,12 +121,22 @@ class _ControlledAuthRepository implements AuthRepository {
   }
 }
 
-class _PushReplacementCounterObserver extends NavigatorObserver {
-  int replacementCount = 0;
+class _LoginRouteNavigationCounterObserver extends NavigatorObserver {
+  int loginNavigationCount = 0;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route.settings.name == AppRoutes.loginName) {
+      loginNavigationCount += 1;
+    }
+    super.didPush(route, previousRoute);
+  }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    replacementCount += 1;
+    if (newRoute?.settings.name == AppRoutes.loginName) {
+      loginNavigationCount += 1;
+    }
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
   }
 }
@@ -130,6 +148,7 @@ class _CountingAccountRepository implements AccountRepository {
   int depositCalls = 0;
   int withdrawCalls = 0;
   int transferCalls = 0;
+  final List<String> depositIdempotencyKeys = <String>[];
 
   Completer<Result<BankAccount?>>? pendingGetCurrentAccount;
   Result<BankAccount>? nextDepositOverride;
@@ -137,6 +156,34 @@ class _CountingAccountRepository implements AccountRepository {
   Result<TransferReceipt>? nextTransferOverride;
 
   _CountingAccountRepository(this._delegate);
+
+  @override
+  Future<Result<bool>> isCurrentUserAdmin() => _delegate.isCurrentUserAdmin();
+
+  @override
+  Future<Result<AdminDepositReceipt>> adminDeposit({
+    required String targetAccountNumber,
+    required Money amount,
+    required String idempotencyKey,
+    String? description,
+  }) => _delegate.adminDeposit(
+    targetAccountNumber: targetAccountNumber,
+    amount: amount,
+    idempotencyKey: idempotencyKey,
+    description: description,
+  );
+
+  @override
+  Future<Result<List<BankAccount>>> getAccounts() => _delegate.getAccounts();
+
+  @override
+  Future<Result<BankAccount>> getAccountById({required String accountId}) =>
+      _delegate.getAccountById(accountId: accountId);
+
+  @override
+  Future<Result<BankAccount>> provisionPrimaryAccount({
+    String currencyCode = 'USD',
+  }) => _delegate.provisionPrimaryAccount(currencyCode: currencyCode);
 
   @override
   Future<Result<BankAccount?>> getCurrentAccount() {
@@ -150,31 +197,39 @@ class _CountingAccountRepository implements AccountRepository {
   }
 
   @override
-  Future<Result<BankAccount>> deposit({required Money amount}) {
+  Future<Result<BankAccount>> deposit({
+    required Money amount,
+    required String idempotencyKey,
+  }) {
     depositCalls += 1;
+    depositIdempotencyKeys.add(idempotencyKey);
     final overrideResult = nextDepositOverride;
     if (overrideResult != null) {
       nextDepositOverride = null;
       return Future<Result<BankAccount>>.value(overrideResult);
     }
-    return _delegate.deposit(amount: amount);
+    return _delegate.deposit(amount: amount, idempotencyKey: idempotencyKey);
   }
 
   @override
-  Future<Result<BankAccount>> withdraw({required Money amount}) {
+  Future<Result<BankAccount>> withdraw({
+    required Money amount,
+    required String idempotencyKey,
+  }) {
     withdrawCalls += 1;
     final overrideResult = nextWithdrawOverride;
     if (overrideResult != null) {
       nextWithdrawOverride = null;
       return Future<Result<BankAccount>>.value(overrideResult);
     }
-    return _delegate.withdraw(amount: amount);
+    return _delegate.withdraw(amount: amount, idempotencyKey: idempotencyKey);
   }
 
   @override
   Future<Result<TransferReceipt>> transfer({
     required String recipientAccountId,
     required Money amount,
+    required String idempotencyKey,
   }) {
     transferCalls += 1;
     final overrideResult = nextTransferOverride;
@@ -185,6 +240,7 @@ class _CountingAccountRepository implements AccountRepository {
     return _delegate.transfer(
       recipientAccountId: recipientAccountId,
       amount: amount,
+      idempotencyKey: idempotencyKey,
     );
   }
 }
@@ -202,6 +258,20 @@ class _CountingTransactionRepository implements TransactionRepository {
   }) {
     getTransactionsCalls += 1;
     return _delegate.getTransactions(accountId: accountId);
+  }
+
+  @override
+  Future<Result<TransactionPage>> getTransactionsPage({
+    required String accountId,
+    int limit = TransactionRepository.defaultPageLimit,
+    TransactionCursor? cursor,
+  }) {
+    getTransactionsCalls += 1;
+    return _delegate.getTransactionsPage(
+      accountId: accountId,
+      limit: limit,
+      cursor: cursor,
+    );
   }
 }
 
@@ -246,9 +316,61 @@ void main() {
   });
 
   Widget buildAppWithApi({Widget? home}) {
+    if (home == null) {
+      return ProviderScope(
+        overrides: [mockBankingApiProvider.overrideWithValue(api)],
+        child: const NovaBankApp(),
+      );
+    }
+
+    if (home is RegisterScreen) {
+      return ProviderScope(
+        overrides: [
+          mockBankingApiProvider.overrideWithValue(api),
+          initialAuthNavigationStatusProvider.overrideWithValue(
+            AuthNavigationStatus.unauthenticatedNoUsers,
+          ),
+          appRouterInitialLocationProvider.overrideWithValue(
+            AppRoutes.registerPath,
+          ),
+        ],
+        child: const NovaBankApp(),
+      );
+    }
+
+    if (home is LoginScreen) {
+      return ProviderScope(
+        overrides: [
+          mockBankingApiProvider.overrideWithValue(api),
+          initialAuthNavigationStatusProvider.overrideWithValue(
+            AuthNavigationStatus.unauthenticatedHasUsers,
+          ),
+          appRouterInitialLocationProvider.overrideWithValue(
+            AppRoutes.loginPath,
+          ),
+        ],
+        child: const NovaBankApp(),
+      );
+    }
+
+    if (home is DashboardScreen) {
+      return ProviderScope(
+        overrides: [
+          mockBankingApiProvider.overrideWithValue(api),
+          initialAuthNavigationStatusProvider.overrideWithValue(
+            AuthNavigationStatus.authenticated,
+          ),
+          appRouterInitialLocationProvider.overrideWithValue(
+            AppRoutes.dashboardPath,
+          ),
+        ],
+        child: const NovaBankApp(),
+      );
+    }
+
     return ProviderScope(
       overrides: [mockBankingApiProvider.overrideWithValue(api)],
-      child: home == null ? const NovaBankApp() : MaterialApp(home: home),
+      child: MaterialApp(home: home),
     );
   }
 
@@ -529,10 +651,7 @@ void main() {
               mockBankingApiProvider.overrideWithValue(api),
               authRepositoryProvider.overrideWithValue(controlledAuth),
             ],
-            child: MaterialApp(
-              theme: AppTheme.darkTheme,
-              home: const SplashScreen(),
-            ),
+            child: const NovaBankApp(),
           ),
         );
 
@@ -558,10 +677,7 @@ void main() {
               mockBankingApiProvider.overrideWithValue(api),
               authRepositoryProvider.overrideWithValue(controlledAuth),
             ],
-            child: MaterialApp(
-              theme: disabledBlurTheme,
-              home: const SplashScreen(),
-            ),
+            child: NovaBankApp(theme: disabledBlurTheme),
           ),
         );
         await tester.pumpAndSettle();
@@ -598,7 +714,7 @@ void main() {
         await tester.tap(find.text('Create Account'));
         await tester.pump();
 
-        expect(find.text('Username cannot be empty'), findsOneWidget);
+        expect(find.text('Email cannot be empty'), findsOneWidget);
         expect(controlledAuth.registerCalls, 0);
 
         ScaffoldMessenger.of(
@@ -606,7 +722,10 @@ void main() {
         ).clearSnackBars();
         await tester.pumpAndSettle();
 
-        await tester.enterText(find.byType(TextField).at(0), 'Alice');
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'alice@example.com',
+        );
         await tester.enterText(find.byType(TextField).at(1), '123');
         await tester.tap(find.text('Create Account'));
         await tester.pump();
@@ -625,10 +744,14 @@ void main() {
         await initTestBackend();
         await tester.pumpWidget(buildAppWithApi(home: const RegisterScreen()));
 
-        await tester.enterText(find.byType(TextField).at(0), 'Alice');
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'alice@example.com',
+        );
         await tester.enterText(find.byType(TextField).at(1), 'secret123');
         await tester.tap(find.text('Create Account'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
 
         expect(find.byType(DashboardScreen), findsOneWidget);
         expect(find.text('USD 5000.00'), findsOneWidget);
@@ -637,20 +760,24 @@ void main() {
     );
 
     testWidgets(
-      'duplicate username displays error SnackBar and stays on RegisterScreen',
+      'duplicate email displays error SnackBar and stays on RegisterScreen',
       (WidgetTester tester) async {
         await initTestBackend();
-        await api.register(username: 'Alice', password: 'secret123');
+        await api.register(email: 'alice@example.com', password: 'secret123');
         await api.logout();
 
         await tester.pumpWidget(buildAppWithApi(home: const RegisterScreen()));
 
-        await tester.enterText(find.byType(TextField).at(0), 'alice');
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'ALICE@example.com',
+        );
         await tester.enterText(find.byType(TextField).at(1), 'secret123');
         await tester.tap(find.text('Create Account'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
 
-        expect(find.text('Username already exists'), findsOneWidget);
+        expect(find.text('Email already exists'), findsOneWidget);
         expect(find.byType(RegisterScreen), findsOneWidget);
         expect(find.byType(DashboardScreen), findsNothing);
       },
@@ -660,7 +787,7 @@ void main() {
       'repeated submissions while register is in flight do not create duplicate calls',
       (WidgetTester tester) async {
         await initTestBackend();
-        final completer = Completer<Result<User>>();
+        final completer = Completer<Result<RegistrationResult>>();
         final controlledAuth = _ControlledAuthRepository()
           ..pendingRegister = completer;
 
@@ -669,12 +796,21 @@ void main() {
             overrides: [
               mockBankingApiProvider.overrideWithValue(api),
               authRepositoryProvider.overrideWithValue(controlledAuth),
+              initialAuthNavigationStatusProvider.overrideWithValue(
+                AuthNavigationStatus.unauthenticatedNoUsers,
+              ),
+              appRouterInitialLocationProvider.overrideWithValue(
+                AppRoutes.registerPath,
+              ),
             ],
-            child: const MaterialApp(home: RegisterScreen()),
+            child: const NovaBankApp(),
           ),
         );
 
-        await tester.enterText(find.byType(TextField).at(0), 'Alice');
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'alice@example.com',
+        );
         await tester.enterText(find.byType(TextField).at(1), 'secret123');
 
         await tester.tap(find.text('Create Account'));
@@ -685,8 +821,8 @@ void main() {
         expect(controlledAuth.registerCalls, 1);
 
         completer.complete(
-          const Failure<User>(
-            ConflictFailure(resource: 'user', code: 'duplicate_username'),
+          const Failure<RegistrationResult>(
+            ConflictFailure(resource: 'user', code: 'duplicate_email'),
           ),
         );
         await tester.pumpAndSettle();
@@ -697,7 +833,7 @@ void main() {
       'toggles password visibility, configures TextInputAction, shows loading state, and navigates to LoginScreen',
       (WidgetTester tester) async {
         await initTestBackend();
-        final completer = Completer<Result<User>>();
+        final completer = Completer<Result<RegistrationResult>>();
         final controlledAuth = _ControlledAuthRepository()
           ..pendingRegister = completer;
 
@@ -706,8 +842,14 @@ void main() {
             overrides: [
               mockBankingApiProvider.overrideWithValue(api),
               authRepositoryProvider.overrideWithValue(controlledAuth),
+              initialAuthNavigationStatusProvider.overrideWithValue(
+                AuthNavigationStatus.unauthenticatedNoUsers,
+              ),
+              appRouterInitialLocationProvider.overrideWithValue(
+                AppRoutes.registerPath,
+              ),
             ],
-            child: const MaterialApp(home: RegisterScreen()),
+            child: const NovaBankApp(),
           ),
         );
 
@@ -729,7 +871,10 @@ void main() {
         );
         expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
 
-        await tester.enterText(find.byType(TextField).at(0), 'Alice');
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'alice@example.com',
+        );
         await tester.enterText(find.byType(TextField).at(1), 'secret123');
         await tester.tap(find.text('Create Account'));
         await tester.pump();
@@ -745,10 +890,15 @@ void main() {
         );
 
         completer.complete(
-          const Failure<User>(
-            ConflictFailure(resource: 'user', code: 'duplicate_username'),
+          const Failure<RegistrationResult>(
+            ConflictFailure(resource: 'user', code: 'duplicate_email'),
           ),
         );
+        await tester.pumpAndSettle();
+
+        ScaffoldMessenger.of(
+          tester.element(find.byType(RegisterScreen)),
+        ).clearSnackBars();
         await tester.pumpAndSettle();
 
         final footerButton = find.byType(TextButton);
@@ -758,6 +908,63 @@ void main() {
 
         expect(find.byType(LoginScreen), findsOneWidget);
         expect(find.byType(RegisterScreen), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'RegistrationConfirmationRequired shows confirmation message, stays off DashboardScreen, and allows navigating to LoginScreen',
+      (WidgetTester tester) async {
+        await initTestBackend();
+        final controlledAuth = _ControlledAuthRepository()
+          ..registerResult = const Success<RegistrationResult>(
+            RegistrationConfirmationRequired(email: 'alice@example.com'),
+          );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              mockBankingApiProvider.overrideWithValue(api),
+              authRepositoryProvider.overrideWithValue(controlledAuth),
+              initialAuthNavigationStatusProvider.overrideWithValue(
+                AuthNavigationStatus.unauthenticatedNoUsers,
+              ),
+              appRouterInitialLocationProvider.overrideWithValue(
+                AppRoutes.registerPath,
+              ),
+            ],
+            child: const NovaBankApp(),
+          ),
+        );
+
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'alice@example.com',
+        );
+        await tester.enterText(find.byType(TextField).at(1), 'secret123');
+        await tester.tap(find.text('Create Account'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(
+          find.text(
+            'Check alice@example.com to confirm your account before logging in.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byType(DashboardScreen), findsNothing);
+        expect(find.byType(RegisterScreen), findsOneWidget);
+
+        ScaffoldMessenger.of(
+          tester.element(find.byType(RegisterScreen)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+
+        final footerButton = find.byType(TextButton);
+        await tester.ensureVisible(footerButton);
+        await tester.tap(footerButton);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LoginScreen), findsOneWidget);
       },
     );
 
@@ -786,7 +993,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(find.text('Nova Bank'), findsOneWidget);
+          expect(find.text('NOVA BANK'), findsOneWidget);
           expect(
             find.widgetWithText(ElevatedButton, 'Create Account'),
             findsOneWidget,
@@ -826,7 +1033,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(AmbientBackground), findsOneWidget);
-        expect(find.byType(GlassContainer), findsNWidgets(2));
+        expect(find.byType(GlassContainer), findsOneWidget);
         expect(find.byType(BackdropFilter), findsOneWidget);
         expect(tester.takeException(), isNull);
 
@@ -853,7 +1060,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(BackdropFilter), findsNothing);
-        expect(find.byType(GlassContainer), findsNWidgets(2));
+        expect(find.byType(GlassContainer), findsOneWidget);
       },
     );
   });
@@ -863,12 +1070,12 @@ void main() {
       WidgetTester tester,
     ) async {
       await initTestBackend();
-      await api.register(username: 'Alice', password: 'secret123');
+      await api.register(email: 'alice@example.com', password: 'secret123');
       await api.logout();
 
       await tester.pumpWidget(buildAppWithApi(home: const LoginScreen()));
 
-      await tester.enterText(find.byType(TextField).at(0), 'Alice');
+      await tester.enterText(find.byType(TextField).at(0), 'alice@example.com');
       await tester.enterText(find.byType(TextField).at(1), 'secret123');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Login'));
       await tester.pumpAndSettle();
@@ -881,17 +1088,20 @@ void main() {
       'invalid credentials display generic error and stay on LoginScreen',
       (WidgetTester tester) async {
         await initTestBackend();
-        await api.register(username: 'Alice', password: 'secret123');
+        await api.register(email: 'alice@example.com', password: 'secret123');
         await api.logout();
 
         await tester.pumpWidget(buildAppWithApi(home: const LoginScreen()));
 
-        await tester.enterText(find.byType(TextField).at(0), 'UnknownUser');
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'unknown@example.com',
+        );
         await tester.enterText(find.byType(TextField).at(1), 'wrongpass');
         await tester.tap(find.widgetWithText(ElevatedButton, 'Login'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Invalid username or password'), findsOneWidget);
+        expect(find.text('Invalid email or password'), findsOneWidget);
         expect(find.byType(LoginScreen), findsOneWidget);
         expect(find.byType(DashboardScreen), findsNothing);
       },
@@ -915,7 +1125,10 @@ void main() {
           ),
         );
 
-        await tester.enterText(find.byType(TextField).at(0), 'Alice');
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'alice@example.com',
+        );
         await tester.enterText(find.byType(TextField).at(1), 'secret123');
 
         final loginButton = find.widgetWithText(ElevatedButton, 'Login');
@@ -948,8 +1161,14 @@ void main() {
             overrides: [
               mockBankingApiProvider.overrideWithValue(api),
               authRepositoryProvider.overrideWithValue(controlledAuth),
+              initialAuthNavigationStatusProvider.overrideWithValue(
+                AuthNavigationStatus.unauthenticatedHasUsers,
+              ),
+              appRouterInitialLocationProvider.overrideWithValue(
+                AppRoutes.loginPath,
+              ),
             ],
-            child: const MaterialApp(home: LoginScreen()),
+            child: const NovaBankApp(),
           ),
         );
 
@@ -971,7 +1190,10 @@ void main() {
         );
         expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
 
-        await tester.enterText(find.byType(TextField).at(0), 'Alice');
+        await tester.enterText(
+          find.byType(TextField).at(0),
+          'alice@example.com',
+        );
         await tester.enterText(find.byType(TextField).at(1), 'secret123');
         await tester.tap(find.widgetWithText(ElevatedButton, 'Login'));
         await tester.pump();
@@ -991,6 +1213,11 @@ void main() {
             UnauthenticatedFailure(code: 'invalid_credentials'),
           ),
         );
+        await tester.pumpAndSettle();
+
+        ScaffoldMessenger.of(
+          tester.element(find.byType(LoginScreen)),
+        ).clearSnackBars();
         await tester.pumpAndSettle();
 
         final footerButton = find.byType(TextButton);
@@ -1028,7 +1255,7 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          expect(find.text('Nova Bank'), findsOneWidget);
+          expect(find.text('NOVA BANK'), findsOneWidget);
           expect(find.widgetWithText(ElevatedButton, 'Login'), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
@@ -1065,7 +1292,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(AmbientBackground), findsOneWidget);
-        expect(find.byType(GlassContainer), findsNWidgets(2));
+        expect(find.byType(GlassContainer), findsOneWidget);
         expect(find.byType(BackdropFilter), findsOneWidget);
         expect(tester.takeException(), isNull);
 
@@ -1092,7 +1319,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(BackdropFilter), findsNothing);
-        expect(find.byType(GlassContainer), findsNWidgets(2));
+        expect(find.byType(GlassContainer), findsOneWidget);
       },
     );
   });
@@ -1170,6 +1397,8 @@ void main() {
         await tester.enterText(transferFields.at(1), '100.00');
         await tester.tap(find.text('Send'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirm Transfer'));
+        await tester.pumpAndSettle();
 
         expect(find.text('Recipient account not found'), findsOneWidget);
         expect(find.byType(AlertDialog), findsOneWidget);
@@ -1188,10 +1417,12 @@ void main() {
         await tester.enterText(transferFields.at(1), '400.50');
         await tester.tap(find.text('Send'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirm Transfer'));
+        await tester.pumpAndSettle();
 
         expect(find.byType(AlertDialog), findsNothing);
         expect(find.text('USD 4700.00'), findsOneWidget);
-        expect(find.text('Transfer → NB-100001'), findsOneWidget);
+        expect(find.text('To NB-100001'), findsOneWidget);
         expect(find.text('-USD 400.50'), findsOneWidget);
 
         final rawState = await store.readState();
@@ -1213,9 +1444,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final transferPos = tester.getTopLeft(
-          find.text('Transfer → NB-100001'),
-        );
+        final transferPos = tester.getTopLeft(find.text('To NB-100001'));
         final withdrawPos = tester.getTopLeft(find.text('-USD 150.00'));
         expect(transferPos.dy, lessThan(withdrawPos.dy));
 
@@ -1254,15 +1483,21 @@ void main() {
       'initial dashboard account loading returning UnauthenticatedFailure redirects to LoginScreen and shows session-expiration message',
       (WidgetTester tester) async {
         await initTestBackend();
-        final observer = _PushReplacementCounterObserver();
+        final observer = _LoginRouteNavigationCounterObserver();
 
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [mockBankingApiProvider.overrideWithValue(api)],
-            child: MaterialApp(
-              home: const DashboardScreen(),
-              navigatorObservers: [observer],
-            ),
+            overrides: [
+              mockBankingApiProvider.overrideWithValue(api),
+              initialAuthNavigationStatusProvider.overrideWithValue(
+                AuthNavigationStatus.authenticated,
+              ),
+              appRouterInitialLocationProvider.overrideWithValue(
+                AppRoutes.dashboardPath,
+              ),
+              appRouterObserversProvider.overrideWithValue([observer]),
+            ],
+            child: const NovaBankApp(),
           ),
         );
         await tester.pumpAndSettle();
@@ -1273,7 +1508,7 @@ void main() {
           find.text('Session expired. Please log in again.'),
           findsOneWidget,
         );
-        expect(observer.replacementCount, 1);
+        expect(observer.loginNavigationCount, 1);
       },
     );
 
@@ -1282,15 +1517,21 @@ void main() {
       (WidgetTester tester) async {
         await initTestBackend();
         await api.register(username: 'Alice', password: 'secret123');
-        final observer = _PushReplacementCounterObserver();
+        final observer = _LoginRouteNavigationCounterObserver();
 
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [mockBankingApiProvider.overrideWithValue(api)],
-            child: MaterialApp(
-              home: const DashboardScreen(),
-              navigatorObservers: [observer],
-            ),
+            overrides: [
+              mockBankingApiProvider.overrideWithValue(api),
+              initialAuthNavigationStatusProvider.overrideWithValue(
+                AuthNavigationStatus.authenticated,
+              ),
+              appRouterInitialLocationProvider.overrideWithValue(
+                AppRoutes.dashboardPath,
+              ),
+              appRouterObserversProvider.overrideWithValue([observer]),
+            ],
+            child: const NovaBankApp(),
           ),
         );
         await tester.pumpAndSettle();
@@ -1316,7 +1557,7 @@ void main() {
           find.text('Session expired. Please log in again.'),
           findsOneWidget,
         );
-        expect(observer.replacementCount, 1);
+        expect(observer.loginNavigationCount, 1);
       },
     );
 
@@ -1329,18 +1570,22 @@ void main() {
         final logoutCompleter = Completer<Result<void>>();
         final controlledAuth = _ControlledAuthRepository()
           ..pendingLogout = logoutCompleter;
-        final observer = _PushReplacementCounterObserver();
+        final observer = _LoginRouteNavigationCounterObserver();
 
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
               mockBankingApiProvider.overrideWithValue(api),
               authRepositoryProvider.overrideWithValue(controlledAuth),
+              initialAuthNavigationStatusProvider.overrideWithValue(
+                AuthNavigationStatus.authenticated,
+              ),
+              appRouterInitialLocationProvider.overrideWithValue(
+                AppRoutes.dashboardPath,
+              ),
+              appRouterObserversProvider.overrideWithValue([observer]),
             ],
-            child: MaterialApp(
-              home: const DashboardScreen(),
-              navigatorObservers: [observer],
-            ),
+            child: const NovaBankApp(),
           ),
         );
         await tester.pumpAndSettle();
@@ -1360,14 +1605,14 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(LoginScreen), findsOneWidget);
-        expect(observer.replacementCount, 1);
+        expect(observer.loginNavigationCount, 1);
 
         // Complete the earlier in-flight logout and confirm no duplicate LoginScreen route is pushed.
         logoutCompleter.complete(Result.voidSuccess);
         await tester.pumpAndSettle();
 
         expect(find.byType(LoginScreen), findsOneWidget);
-        expect(observer.replacementCount, 1);
+        expect(observer.loginNavigationCount, 1);
       },
     );
 
@@ -1425,6 +1670,8 @@ void main() {
         await tester.enterText(transferFields.at(1), '100.00');
         await tester.tap(find.text('Send'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirm Transfer'));
+        await tester.pumpAndSettle();
 
         expect(find.text('Recipient account not found'), findsOneWidget);
         expect(find.byType(AlertDialog), findsOneWidget);
@@ -1440,6 +1687,8 @@ void main() {
         // 2. Self-transfer keeps the same dialog open and preserves both fields.
         await tester.enterText(transferFields.at(0), 'NB-200001');
         await tester.tap(find.text('Send'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirm Transfer'));
         await tester.pumpAndSettle();
 
         expect(
@@ -1460,10 +1709,12 @@ void main() {
         await tester.enterText(transferFields.at(0), 'NB-100001');
         await tester.tap(find.text('Send'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirm Transfer'));
+        await tester.pumpAndSettle();
 
         expect(find.byType(AlertDialog), findsNothing);
         expect(find.text('USD 4900.00'), findsOneWidget);
-        expect(find.text('Transfer → NB-100001'), findsOneWidget);
+        expect(find.text('To NB-100001'), findsOneWidget);
         expect(find.text('-USD 100.00'), findsOneWidget);
       },
     );
@@ -1554,6 +1805,8 @@ void main() {
         await tester.enterText(transferFields.at(1), '100.00');
         await tester.tap(find.text('Send'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirm Transfer'));
+        await tester.pumpAndSettle();
 
         expect(countingAccountRepo.transferCalls, 1);
         expect(countingAccountRepo.getCurrentAccountCalls, 1);
@@ -1621,7 +1874,7 @@ void main() {
         final countingTransactionRepo = _CountingTransactionRepository(
           MockTransactionRepository(api: api),
         );
-        final observer = _PushReplacementCounterObserver();
+        final observer = _LoginRouteNavigationCounterObserver();
 
         await tester.pumpWidget(
           ProviderScope(
@@ -1631,11 +1884,15 @@ void main() {
               transactionRepositoryProvider.overrideWithValue(
                 countingTransactionRepo,
               ),
+              initialAuthNavigationStatusProvider.overrideWithValue(
+                AuthNavigationStatus.authenticated,
+              ),
+              appRouterInitialLocationProvider.overrideWithValue(
+                AppRoutes.dashboardPath,
+              ),
+              appRouterObserversProvider.overrideWithValue([observer]),
             ],
-            child: MaterialApp(
-              home: const DashboardScreen(),
-              navigatorObservers: [observer],
-            ),
+            child: const NovaBankApp(),
           ),
         );
         await tester.pumpAndSettle();
@@ -1660,7 +1917,7 @@ void main() {
         expect(find.byType(AlertDialog), findsNothing);
         expect(find.byType(LoginScreen), findsOneWidget);
         expect(find.byType(DashboardScreen), findsNothing);
-        expect(observer.replacementCount, 1);
+        expect(observer.loginNavigationCount, 1);
       },
     );
 
@@ -1923,6 +2180,11 @@ void main() {
         await initTestBackend();
         await api.register(username: 'Alice', password: 'secret123');
 
+        tester.view.physicalSize = const Size(430, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
         await tester.pumpWidget(
           ProviderScope(
             overrides: [mockBankingApiProvider.overrideWithValue(api)],
@@ -1948,6 +2210,11 @@ void main() {
           amount: Money.fromMinorUnits(5000, currencyCode: 'USD'),
         );
         final currentUser = (await api.getCurrentUser()).valueOrNull!;
+
+        tester.view.physicalSize = const Size(430, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
         await tester.pumpWidget(
           ProviderScope(
@@ -1981,7 +2248,7 @@ void main() {
           tester
               .widget<NavigationBar>(find.byType(NavigationBar))
               .selectedIndex,
-          1,
+          2,
         );
         expect(find.text('Transaction history'), findsOneWidget);
         expect(find.text('-USD 50.00'), findsOneWidget);
@@ -1995,7 +2262,7 @@ void main() {
           tester
               .widget<NavigationBar>(find.byType(NavigationBar))
               .selectedIndex,
-          2,
+          3,
         );
         expect(find.text('Account Details'), findsOneWidget);
         expect(find.text('NB-200001'), findsOneWidget);
@@ -2019,11 +2286,17 @@ void main() {
 
         await tester.pumpWidget(
           ProviderScope(
-            overrides: [mockBankingApiProvider.overrideWithValue(api)],
-            child: MaterialApp(
-              key: ValueKey<String>(tabLabel),
-              home: DashboardScreen(key: ValueKey<String>(tabLabel)),
-            ),
+            key: ValueKey<String>('logout-$tabLabel'),
+            overrides: [
+              mockBankingApiProvider.overrideWithValue(api),
+              initialAuthNavigationStatusProvider.overrideWithValue(
+                AuthNavigationStatus.authenticated,
+              ),
+              appRouterInitialLocationProvider.overrideWithValue(
+                AppRoutes.dashboardPath,
+              ),
+            ],
+            child: const NovaBankApp(),
           ),
         );
         await tester.pumpAndSettle();
@@ -2221,31 +2494,38 @@ void main() {
       'session expiration while viewing Activity or Account redirects to LoginScreen once',
       (WidgetTester tester) async {
         for (final entry in <({String label, int index})>[
-          (label: 'Activity', index: 1),
-          (label: 'Account', index: 2),
+          (label: 'Activity', index: 2),
+          (label: 'Account', index: 3),
         ]) {
           await initTestBackend();
           final completer = Completer<Result<BankAccount?>>();
           final countingAccountRepo = _CountingAccountRepository(
             MockAccountRepository(api: api),
           )..pendingGetCurrentAccount = completer;
-          final observer = _PushReplacementCounterObserver();
+          final observer = _LoginRouteNavigationCounterObserver();
+
+          tester.view.physicalSize = const Size(430, 800);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
 
           await tester.pumpWidget(
             ProviderScope(
+              key: ValueKey<String>('session-${entry.label}'),
               overrides: [
                 mockBankingApiProvider.overrideWithValue(api),
                 accountRepositoryProvider.overrideWithValue(
                   countingAccountRepo,
                 ),
-              ],
-              child: MaterialApp(
-                key: ValueKey<String>('session-${entry.label}'),
-                navigatorObservers: [observer],
-                home: DashboardScreen(
-                  key: ValueKey<String>('dashboard-${entry.label}'),
+                initialAuthNavigationStatusProvider.overrideWithValue(
+                  AuthNavigationStatus.authenticated,
                 ),
-              ),
+                appRouterInitialLocationProvider.overrideWithValue(
+                  AppRoutes.dashboardPath,
+                ),
+                appRouterObserversProvider.overrideWithValue([observer]),
+              ],
+              child: const NovaBankApp(),
             ),
           );
           await tester.pump();
@@ -2268,11 +2548,11 @@ void main() {
 
           expect(find.byType(LoginScreen), findsOneWidget);
           expect(find.byType(DashboardScreen), findsNothing);
-          expect(observer.replacementCount, 1);
+          expect(observer.loginNavigationCount, 1);
 
           await tester.pump(const Duration(milliseconds: 100));
           await tester.pumpAndSettle();
-          expect(observer.replacementCount, 1);
+          expect(observer.loginNavigationCount, 1);
         }
       },
     );
@@ -2282,6 +2562,11 @@ void main() {
       (WidgetTester tester) async {
         await initTestBackend();
         await api.register(username: 'dashglassuser', password: 'secret123');
+
+        tester.view.physicalSize = const Size(430, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
         await tester.pumpWidget(
           ProviderScope(
@@ -2351,6 +2636,70 @@ void main() {
         expect(find.byType(BackdropFilter), findsNothing);
       },
     );
+
+    testWidgets(
+      'deposit dialog passes a non-empty idempotencyKey and reuses it on retry',
+      (WidgetTester tester) async {
+        await initTestBackend();
+        await api.register(email: 'alice@example.com', password: 'secret123');
+
+        final countingAccountRepo = _CountingAccountRepository(
+          MockAccountRepository(api: api),
+        )..nextDepositOverride = const Failure<BankAccount>(NetworkFailure());
+        final countingTransactionRepo = _CountingTransactionRepository(
+          MockTransactionRepository(api: api),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              mockBankingApiProvider.overrideWithValue(api),
+              accountRepositoryProvider.overrideWithValue(countingAccountRepo),
+              transactionRepositoryProvider.overrideWithValue(
+                countingTransactionRepo,
+              ),
+            ],
+            child: const MaterialApp(home: DashboardScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Deposit').first);
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextField),
+          ),
+          '150.00',
+        );
+
+        // First submission fails with NetworkFailure.
+        await tester.tap(find.text('Confirm'));
+        await tester.pumpAndSettle();
+
+        expect(countingAccountRepo.depositCalls, 1);
+        expect(countingAccountRepo.depositIdempotencyKeys, hasLength(1));
+        final firstKey = countingAccountRepo.depositIdempotencyKeys.first;
+        expect(firstKey, isNotEmpty);
+        expect(
+          find.text(BankingFailureMessageMapper.networkErrorMessage),
+          findsOneWidget,
+        );
+        expect(find.byType(AlertDialog), findsOneWidget);
+
+        // Retrying the same dialog submission reuses the exact same idempotency key.
+        await tester.tap(find.text('Confirm'));
+        await tester.pumpAndSettle();
+
+        expect(countingAccountRepo.depositCalls, 2);
+        expect(countingAccountRepo.depositIdempotencyKeys, hasLength(2));
+        expect(countingAccountRepo.depositIdempotencyKeys[1], firstKey);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('USD 5150.00'), findsOneWidget);
+      },
+    );
   });
 }
 
@@ -2365,25 +2714,60 @@ class _ControlledSubmissionAccountRepository implements AccountRepository {
   });
 
   @override
+  Future<Result<bool>> isCurrentUserAdmin() => _delegate.isCurrentUserAdmin();
+
+  @override
+  Future<Result<AdminDepositReceipt>> adminDeposit({
+    required String targetAccountNumber,
+    required Money amount,
+    required String idempotencyKey,
+    String? description,
+  }) => _delegate.adminDeposit(
+    targetAccountNumber: targetAccountNumber,
+    amount: amount,
+    idempotencyKey: idempotencyKey,
+    description: description,
+  );
+
+  @override
+  Future<Result<List<BankAccount>>> getAccounts() => _delegate.getAccounts();
+
+  @override
+  Future<Result<BankAccount>> getAccountById({required String accountId}) =>
+      _delegate.getAccountById(accountId: accountId);
+
+  @override
+  Future<Result<BankAccount>> provisionPrimaryAccount({
+    String currencyCode = 'USD',
+  }) => _delegate.provisionPrimaryAccount(currencyCode: currencyCode);
+
+  @override
   Future<Result<BankAccount?>> getCurrentAccount() =>
       _delegate.getCurrentAccount();
 
   @override
-  Future<Result<BankAccount>> deposit({required Money amount}) {
+  Future<Result<BankAccount>> deposit({
+    required Money amount,
+    required String idempotencyKey,
+  }) {
     depositCalls += 1;
     return depositCompleter.future;
   }
 
   @override
-  Future<Result<BankAccount>> withdraw({required Money amount}) =>
-      _delegate.withdraw(amount: amount);
+  Future<Result<BankAccount>> withdraw({
+    required Money amount,
+    required String idempotencyKey,
+  }) => _delegate.withdraw(amount: amount, idempotencyKey: idempotencyKey);
 
   @override
   Future<Result<TransferReceipt>> transfer({
     required String recipientAccountId,
     required Money amount,
+    required String idempotencyKey,
   }) => _delegate.transfer(
     recipientAccountId: recipientAccountId,
     amount: amount,
+    idempotencyKey: idempotencyKey,
   );
 }

@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:bank_systm/app/backend_mode.dart';
 import 'package:bank_systm/app/providers/banking_providers.dart';
 import 'package:bank_systm/core/domain/entities/bank_account.dart';
 import 'package:bank_systm/core/domain/entities/bank_transaction.dart';
+import 'package:bank_systm/core/domain/entities/registration_result.dart';
 import 'package:bank_systm/core/domain/entities/transfer_receipt.dart';
 import 'package:bank_systm/core/domain/entities/user.dart';
 import 'package:bank_systm/core/domain/money.dart';
@@ -17,9 +19,13 @@ import 'package:bank_systm/data/mock_backend/mock_banking_api.dart';
 import 'package:bank_systm/data/repositories/mock_account_repository.dart';
 import 'package:bank_systm/data/repositories/mock_auth_repository.dart';
 import 'package:bank_systm/data/repositories/mock_transaction_repository.dart';
+import 'package:bank_systm/data/repositories/supabase_account_repository.dart';
+import 'package:bank_systm/data/repositories/supabase_auth_repository.dart';
+import 'package:bank_systm/data/repositories/supabase_transaction_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
 class _FakeAuthRepository implements AuthRepository {
   @override
@@ -40,6 +46,7 @@ class _FakeAccountRepository implements AccountRepository {
         BankAccount(
           id: 'NB-FAKE',
           ownerUserId: 'fake-usr',
+          accountNumber: 'NB-FAKE',
           balance: Money.fromMinorUnits(77700, currencyCode: 'USD'),
         ),
       );
@@ -62,6 +69,9 @@ class _FakeTransactionRepository implements TransactionRepository {
       description: 'Fake transaction',
     ),
   ]);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -173,10 +183,11 @@ void main() {
         );
 
         final registerResult = await authRepository.register(
+          email: 'alice@example.com',
           username: 'Alice',
           password: 'secret123',
         );
-        expect(registerResult, isA<Success<User>>());
+        expect(registerResult, isA<Success<RegistrationResult>>());
 
         // AccountRepository observes the session and account created via AuthRepository.
         final accountAfterRegister =
@@ -186,12 +197,14 @@ void main() {
 
         final depositResult = await accountRepository.deposit(
           amount: usd(25000),
+          idempotencyKey: 'prov-dep-1',
         );
         expect(depositResult.valueOrNull!.balance, usd(525000));
 
         final transferResult = await accountRepository.transfer(
           recipientAccountId: 'NB-100001',
           amount: usd(10000),
+          idempotencyKey: 'prov-trf-1',
         );
         expect(transferResult, isA<Success<TransferReceipt>>());
 
@@ -285,6 +298,178 @@ void main() {
         expect(
           (await txRepo.getTransactions(accountId: 'NB-FAKE')).valueOrNull,
           hasLength(1),
+        );
+      },
+    );
+
+    test(
+      'F. BackendMode.remote resolves SupabaseAuthRepository, SupabaseAccountRepository, and SupabaseTransactionRepository via supabaseClientProvider without touching mockBankingApiProvider',
+      () {
+        final fakeClient = SupabaseClient(
+          'https://demo-project.supabase.co',
+          'sb_publishable_demo_key_123',
+        );
+        addTearDown(fakeClient.dispose);
+
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+            supabaseClientProvider.overrideWithValue(fakeClient),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(container.read(backendModeProvider), BackendMode.remote);
+        expect(
+          container.read(authRepositoryProvider),
+          isA<SupabaseAuthRepository>(),
+        );
+        expect(
+          container.read(accountRepositoryProvider),
+          isA<SupabaseAccountRepository>(),
+        );
+        expect(
+          container.read(transactionRepositoryProvider),
+          isA<SupabaseTransactionRepository>(),
+        );
+      },
+    );
+
+    test(
+      'F2. BackendMode.remote authRepositoryProvider fails explicitly without supabaseClientProvider override instead of falling back to Mock',
+      () {
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          () => container.read(authRepositoryProvider),
+          throwsA(
+            predicate<Object>(
+              (error) =>
+                  error is UnimplementedError ||
+                  error.toString().contains('UnimplementedError'),
+              'an UnimplementedError',
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'G. BackendMode.remote supports explicit repository overrides without mockBankingApiProvider',
+      () async {
+        final fakeAuth = _FakeAuthRepository();
+        final fakeAccount = _FakeAccountRepository();
+        final fakeTransaction = _FakeTransactionRepository();
+
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+            authRepositoryProvider.overrideWithValue(fakeAuth),
+            accountRepositoryProvider.overrideWithValue(fakeAccount),
+            transactionRepositoryProvider.overrideWithValue(fakeTransaction),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          identical(container.read(authRepositoryProvider), fakeAuth),
+          isTrue,
+        );
+        expect(
+          identical(container.read(accountRepositoryProvider), fakeAccount),
+          isTrue,
+        );
+        expect(
+          identical(
+            container.read(transactionRepositoryProvider),
+            fakeTransaction,
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'H. supabaseClientProvider throws UnimplementedError without a Remote override',
+      () {
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          () => container.read(supabaseClientProvider),
+          throwsA(
+            predicate<Object>(
+              (error) =>
+                  error is UnimplementedError ||
+                  error.toString().contains('UnimplementedError'),
+              'an UnimplementedError',
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'I. supabaseClientProvider resolves in BackendMode.remote without touching mockBankingApiProvider',
+      () {
+        final fakeClient = SupabaseClient(
+          'https://demo-project.supabase.co',
+          'sb_publishable_demo_key_123',
+        );
+        addTearDown(fakeClient.dispose);
+
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.remote),
+            supabaseClientProvider.overrideWithValue(fakeClient),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          identical(container.read(supabaseClientProvider), fakeClient),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'J. BackendMode.mock resolves MockAuthRepository without reading or requiring supabaseClientProvider',
+      () async {
+        await api.initialize();
+        final container = ProviderContainer(
+          overrides: [
+            backendModeProvider.overrideWithValue(BackendMode.mock),
+            mockBankingApiProvider.overrideWithValue(api),
+            supabaseClientProvider.overrideWith(
+              (ref) => throw StateError(
+                'Mock Mode must never read supabaseClientProvider',
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        expect(
+          container.read(authRepositoryProvider),
+          isA<MockAuthRepository>(),
+        );
+        expect(
+          container.read(accountRepositoryProvider),
+          isA<MockAccountRepository>(),
+        );
+        expect(
+          container.read(transactionRepositoryProvider),
+          isA<MockTransactionRepository>(),
         );
       },
     );

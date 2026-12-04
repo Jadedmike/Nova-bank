@@ -14,10 +14,7 @@ final class ValidationFailure extends BankingFailure {
   /// Machine-readable reason code (for example, `'empty'`, `'non_positive'`).
   final String code;
 
-  const ValidationFailure({
-    required this.field,
-    required this.code,
-  });
+  const ValidationFailure({required this.field, required this.code});
 
   @override
   bool operator ==(Object other) {
@@ -62,10 +59,7 @@ final class UnauthorizedFailure extends BankingFailure {
   /// Optional attempted action (for example, `'transfer'`).
   final String? action;
 
-  const UnauthorizedFailure({
-    this.resource,
-    this.action,
-  });
+  const UnauthorizedFailure({this.resource, this.action});
 
   @override
   bool operator ==(Object other) {
@@ -91,10 +85,7 @@ final class NotFoundFailure extends BankingFailure {
   /// Optional resource identifier or lookup key.
   final String? identifier;
 
-  const NotFoundFailure({
-    required this.resource,
-    this.identifier,
-  });
+  const NotFoundFailure({required this.resource, this.identifier});
 
   @override
   bool operator ==(Object other) {
@@ -150,10 +141,7 @@ final class ConflictFailure extends BankingFailure {
   /// Machine-readable conflict code (for example, `'duplicate_username'`).
   final String code;
 
-  const ConflictFailure({
-    required this.resource,
-    required this.code,
-  });
+  const ConflictFailure({required this.resource, required this.code});
 
   @override
   bool operator ==(Object other) {
@@ -178,10 +166,7 @@ final class StorageFailure extends BankingFailure {
   /// Optional underlying cause object for diagnostics.
   final Object? cause;
 
-  const StorageFailure({
-    required this.operation,
-    this.cause,
-  });
+  const StorageFailure({required this.operation, this.cause});
 
   @override
   bool operator ==(Object other) {
@@ -198,6 +183,54 @@ final class StorageFailure extends BankingFailure {
   String toString() => 'StorageFailure(operation: $operation, cause: $cause)';
 }
 
+/// Indicates a network connectivity failure before a remote request completed.
+final class NetworkFailure extends BankingFailure {
+  /// Stable machine-readable failure code.
+  final String code;
+
+  /// Optional underlying cause object for diagnostics only (never exposed in UI).
+  final Object? cause;
+
+  const NetworkFailure({this.code = 'network_unavailable', this.cause});
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is NetworkFailure && other.code == code && other.cause == cause);
+  }
+
+  @override
+  int get hashCode => Object.hash(code, cause);
+
+  @override
+  String toString() => 'NetworkFailure(code: $code, cause: $cause)';
+}
+
+/// Indicates that a remote request exceeded its allowed timeout.
+final class TimeoutFailure extends BankingFailure {
+  /// Optional logical operation name that timed out.
+  final String? operation;
+
+  /// Optional underlying cause object for diagnostics only (never exposed in UI).
+  final Object? cause;
+
+  const TimeoutFailure({this.operation, this.cause});
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is TimeoutFailure &&
+            other.operation == operation &&
+            other.cause == cause);
+  }
+
+  @override
+  int get hashCode => Object.hash(operation, cause);
+
+  @override
+  String toString() => 'TimeoutFailure(operation: $operation, cause: $cause)';
+}
+
 /// Fallback failure capturing unexpected errors at infrastructure boundaries.
 final class UnexpectedFailure extends BankingFailure {
   /// Optional underlying error/exception object.
@@ -206,10 +239,7 @@ final class UnexpectedFailure extends BankingFailure {
   /// Optional captured stack trace.
   final StackTrace? stackTrace;
 
-  const UnexpectedFailure({
-    this.cause,
-    this.stackTrace,
-  });
+  const UnexpectedFailure({this.cause, this.stackTrace});
 
   @override
   bool operator ==(Object other) {

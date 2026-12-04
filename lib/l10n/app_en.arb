@@ -1,0 +1,270 @@
+{
+  "@@locale": "en",
+  "startupErrorTitle": "Startup Error",
+  "startupErrorGeneric": "Unable to initialize the configured backend. Please verify your startup configuration and network connectivity.",
+  "startupErrorReleaseGeneric": "Unable to start Nova Bank right now. Please check your connection and restart the app.",
+  "retry": "Retry",
+  "refresh": "Refresh",
+  "cancel": "Cancel",
+  "confirm": "Confirm",
+  "send": "Send",
+  "loading": "Loading...",
+  "logout": "Logout",
+  "checkingSession": "Checking session...",
+  "login": "Login",
+  "loginSubtitle": "Login to your account",
+  "register": "Register",
+  "registerSubtitle": "Create your account",
+  "getStartedHeadline": "Send, receive, and organize your finances with zero friction.",
+  "getStartedButton": "Get Started",
+  "authChoiceTitle": "Welcome to Nova Bank",
+  "authChoiceSubtitle": "Manage your accounts, transfers, and daily banking in one secure place.",
+  "signIn": "Sign In",
+  "signUp": "Sign Up",
+  "novaVirtualCard": "NOVA VIRTUAL",
+  "novaPremierCard": "NOVA PREMIER",
+  "quickActions": "Quick Actions",
+  "createAccount": "Create Account",
+  "emailHint": "Email",
+  "passwordHint": "Password",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
+  "dontHaveAccountPrompt": "Don't have an account? ",
+  "alreadyHaveAccountPrompt": "Already have an account? ",
+  "registrationConfirmationRequired": "Check {email} to confirm your account before logging in.",
+  "@registrationConfirmationRequired": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "welcomeBack": "Welcome back",
+  "navHome": "Home",
+  "navActivity": "Activity",
+  "navAccount": "Account",
+  "currentBalance": "Current Balance",
+  "deposit": "Deposit",
+  "withdraw": "Withdraw",
+  "transfer": "Transfer",
+  "adminDeposit": "Admin Deposit",
+  "adminOnlyInRemoteMode": "Admin only in Remote Mode",
+  "remoteDepositsAdminOnlyNotice": "Deposits in Remote Mode are restricted to administrators.",
+  "recentTransactions": "Recent Transactions",
+  "noTransactionsYet": "No transactions yet",
+  "accountUnavailable": "Account unavailable",
+  "accountStatusActive": "Active",
+  "accountStatusFrozen": "Frozen",
+  "accountStatusClosed": "Closed",
+  "accountStatusTooltip": "Account is {status}",
+  "@accountStatusTooltip": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "accountIdLabel": "Account ID: {accountNumber}",
+  "@accountIdLabel": {
+    "placeholders": {
+      "accountNumber": {
+        "type": "String"
+      }
+    }
+  },
+  "copyAccountNumber": "Copy account number",
+  "accountNumberCopied": "Account number copied",
+  "unableToCopyAccountNumber": "Unable to copy account number",
+  "noBankAccountYet": "No bank account found yet.",
+  "createPrimaryAccount": "Create Primary Account",
+  "enterAmountHint": "Enter amount",
+  "recipientAccountNumberHint": "Recipient Account Number (NB-...)",
+  "amountHint": "Amount",
+  "targetAccountNumberHint": "Target Account Number (NB-...)",
+  "amountUsdHint": "Amount (USD)",
+  "adminDepositSuccess": "Deposited {amount} to {accountNumber}",
+  "@adminDepositSuccess": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "accountNumber": {
+        "type": "String"
+      }
+    }
+  },
+  "transactionHistorySubtitle": "Transaction history",
+  "loadMore": "Load More",
+  "transferTo": "To {recipient}",
+  "@transferTo": {
+    "placeholders": {
+      "recipient": {
+        "type": "String"
+      }
+    }
+  },
+  "transferFrom": "From {sender}",
+  "@transferFrom": {
+    "placeholders": {
+      "sender": {
+        "type": "String"
+      }
+    }
+  },
+  "accountOverviewSubtitle": "Account overview",
+  "accountDetails": "Account Details",
+  "accountId": "Account ID",
+  "status": "Status",
+  "ownerId": "Owner ID",
+  "currency": "Currency",
+  "language": "Language",
+  "languageEnglish": "English",
+  "languageArabic": "العربية",
+  "pageNotFound": "Page Not Found",
+  "routeNotFoundGeneric": "The requested page does not exist.",
+  "routeNotFoundForPath": "No route exists for \"{location}\".",
+  "@routeNotFoundForPath": {
+    "placeholders": {
+      "location": {
+        "type": "String"
+      }
+    }
+  },
+  "returnToNovaBank": "Return to Nova Bank",
+  "errorStorage": "Storage error. Please try again.",
+  "errorNetwork": "Network unavailable. Please check your connection and try again.",
+  "errorTimeout": "Request timed out. Please try again.",
+  "errorInsufficientBalance": "Insufficient balance",
+  "errorRecipientNotFound": "Recipient account not found",
+  "errorAccountNotFound": "Account not found",
+  "errorSelfTransfer": "Cannot transfer to the same account",
+  "errorAccountNotActive": "Account is not active",
+  "errorDuplicateRequest": "Duplicate request conflict. Please start a new operation.",
+  "errorEnterValidAmount": "Enter valid amount",
+  "errorEnterValidData": "Enter valid data",
+  "errorSessionExpired": "Session expired. Please log in again.",
+  "errorUnauthorized": "Unauthorized operation",
+  "errorOperationFailed": "Operation failed. Please try again.",
+  "errorEmailNotConfirmed": "Please confirm your email before logging in.",
+  "errorInvalidCredentials": "Invalid email or password",
+  "errorRateLimited": "Too many attempts. Please wait a moment and try again.",
+  "errorLoginFailed": "Login failed. Please try again.",
+  "errorDuplicateEmail": "Email already exists",
+  "errorDuplicateUsername": "Username already exists",
+  "errorEmailEmpty": "Email cannot be empty",
+  "errorEmailInvalid": "Enter a valid email address",
+  "errorUsernameEmpty": "Username cannot be empty",
+  "errorUsernameTooShort": "Username must be at least 3 characters",
+  "errorPasswordEmpty": "Password cannot be empty",
+  "errorPasswordTooShort": "Password must be at least 6 characters",
+  "errorPasswordWeak": "Password does not meet security requirements",
+  "errorInvalidRegistrationDetails": "Invalid registration details",
+  "errorRegistrationFailed": "Registration failed. Please try again.",
+  "errorSplashVerifyFailed": "Unable to verify account status. Please try again.",
+  "availableBalanceLabel": "Available: {amount}",
+  "@availableBalanceLabel": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "amountLabel": "Amount",
+  "recipientAccountNumberLabel": "Recipient account",
+  "targetAccountNumberLabel": "Target account",
+  "amountUsdLabel": "Amount (USD)",
+  "reviewTransferTitle": "Review Transfer",
+  "recipientLabel": "Recipient",
+  "back": "Back",
+  "confirmTransfer": "Confirm Transfer",
+  "depositSuccess": "Deposited {amount}",
+  "@depositSuccess": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "withdrawSuccess": "Withdrew {amount}",
+  "@withdrawSuccess": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "transferSuccess": "Transferred {amount} to {recipient}",
+  "@transferSuccess": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "recipient": {
+        "type": "String"
+      }
+    }
+  },
+  "seeAll": "See all",
+  "navCards": "Cards",
+  "cardsTitle": "Virtual Cards",
+  "cardsSubtitle": "Manage your demo virtual cards",
+  "defaultVirtualCardLabel": "Default Virtual Card",
+  "customVirtualCardLabel": "Custom Virtual Card",
+  "cardStatusActive": "Active",
+  "cardStatusFrozen": "Frozen",
+  "cardStatusClosed": "Closed",
+  "createNewCard": "Create a New Card",
+  "cardholderNameLabel": "Cardholder Name",
+  "cardholderNameHint": "Enter cardholder name",
+  "selectAccountLabel": "Linked Account",
+  "maxCustomCardsReached": "Maximum of 5 custom virtual cards reached",
+  "freezeCard": "Freeze Card",
+  "unfreezeCard": "Unfreeze Card",
+  "cardCreatedSuccess": "Virtual card created",
+  "cardFrozenSuccess": "Virtual card frozen",
+  "cardUnfrozenSuccess": "Virtual card unfrozen",
+  "noCardsYet": "No virtual cards yet",
+  "noActiveAccountForCard": "An active bank account is required to create a virtual card",
+  "demoCardDisclaimer": "Demo virtual card — not a real payment card",
+  "demoCvvLabel": "Demo CVV",
+  "expiryLabel": "Expires",
+  "showCardDetails": "Show Card Details",
+  "hideCardDetails": "Hide Card Details",
+  "errorCardholderNameInvalid": "Enter a valid cardholder name (2–64 characters)",
+  "errorCardNotFound": "Virtual card not found",
+  "errorCardClosed": "Closed virtual cards cannot change status",
+  "errorCardLoadFailed": "Unable to load virtual cards. Please try again.",
+  "viewAll": "View all",
+  "cardsPreviewTitle": "Virtual Cards",
+  "cardNumberLabel": "Card Number",
+  "cardCountSummary": "{count} / 5 Custom Cards",
+  "@cardCountSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "selectCardLabel": "Your Cards",
+  "creatingCard": "Creating...",
+  "cardActionsMenuTooltip": "Card actions",
+  "cardStatusSemanticLabel": "Card status: {status}",
+  "@cardStatusSemanticLabel": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "cardCarouselPositionSemantic": "Card {current} of {total}",
+  "@cardCarouselPositionSemantic": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  }
+}

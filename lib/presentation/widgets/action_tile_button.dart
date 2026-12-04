@@ -19,12 +19,16 @@ class ActionTileButton extends StatelessWidget {
   /// Optional accessibility/hover tooltip; defaults to [title].
   final String? tooltip;
 
+  /// When `true`, highlights the icon badge with Nova's Neon Lime accent.
+  final bool isHighlighted;
+
   const ActionTileButton({
     super.key,
     required this.title,
     required this.icon,
     required this.onTap,
     this.tooltip,
+    this.isHighlighted = false,
   });
 
   @override
@@ -50,7 +54,7 @@ class ActionTileButton extends StatelessWidget {
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Ink(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
+                    horizontal: 6,
                     vertical: 14,
                   ),
                   decoration: BoxDecoration(
@@ -77,17 +81,21 @@ class ActionTileButton extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: <Widget>[
                       Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: const BoxDecoration(
-                          color: AppColors.background,
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: isEnabled && isHighlighted
+                              ? AppColors.neonLime
+                              : AppColors.background,
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
                           icon,
                           size: 20,
-                          color: isEnabled
-                              ? AppColors.primary
-                              : AppColors.textMuted,
+                          color: !isEnabled
+                              ? AppColors.textMuted
+                              : (isHighlighted
+                                    ? AppColors.navy
+                                    : AppColors.turquoise),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -100,7 +108,8 @@ class ActionTileButton extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                         textAlign: TextAlign.center,
-                        maxLines: 2,
+                        softWrap: true,
+                        maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ],

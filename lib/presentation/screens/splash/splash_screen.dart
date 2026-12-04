@@ -1,19 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/providers/banking_providers.dart';
+import '../../../app/router/auth_navigation_notifier.dart';
 import '../../../core/domain/entities/user.dart';
+import '../../../core/errors/banking_failure.dart';
 import '../../../core/errors/result.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_glass_theme.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../l10n/l10n.dart';
 import '../../utils/banking_failure_message_mapper.dart';
 import '../../widgets/ambient_background.dart';
 import '../../widgets/glass_container.dart';
 import '../../widgets/primary_button.dart';
-import '../auth/login_screen.dart';
-import '../auth/register_screen.dart';
-import '../home/dashboard_screen.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -23,15 +25,22 @@ class SplashScreen extends ConsumerStatefulWidget {
 }
 
 class _SplashScreenState extends ConsumerState<SplashScreen> {
-  String? _errorMessage;
+  BankingFailure? _errorFailure;
   bool _isChecking = false;
   bool _hasNavigated = false;
+  Timer? _splashTimer;
 
   @override
   void initState() {
     super.initState();
 
-    Future.delayed(const Duration(seconds: 2), _navigateAfterSplash);
+    _splashTimer = Timer(const Duration(seconds: 2), _navigateAfterSplash);
+  }
+
+  @override
+  void dispose() {
+    _splashTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _navigateAfterSplash() async {
@@ -50,15 +59,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       switch (currentUserResult) {
         case Failure<User?>(:final failure):
           setState(() {
-            _errorMessage = BankingFailureMessageMapper.forSplash(failure);
+            _errorFailure = failure;
           });
           return;
         case Success<User?>(value: final currentUser):
           if (currentUser != null) {
             _hasNavigated = true;
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (_) => const DashboardScreen()),
-            );
+            ref.read(authNavigationProvider.notifier).markAuthenticated();
             return;
           }
       }
@@ -69,17 +76,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       switch (hasUsersResult) {
         case Failure<bool>(:final failure):
           setState(() {
-            _errorMessage = BankingFailureMessageMapper.forSplash(failure);
+            _errorFailure = failure;
           });
           return;
         case Success<bool>(value: final hasUser):
           _hasNavigated = true;
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) =>
-                  hasUser ? const LoginScreen() : const RegisterScreen(),
-            ),
-          );
+          ref
+              .read(authNavigationProvider.notifier)
+              .markUnauthenticated(hasRegisteredUsers: hasUser);
       }
     } finally {
       if (mounted && !_hasNavigated) {
@@ -92,7 +96,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final errorMessage = _errorMessage;
+    final l10n = context.l10n;
+    final errorFailure = _errorFailure;
     final glassTheme =
         Theme.of(context).extension<AppGlassTheme>() ?? AppGlassTheme.standard;
 
@@ -125,7 +130,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 24),
-                    if (errorMessage == null) ...<Widget>[
+                    if (errorFailure == null) ...<Widget>[
                       const SizedBox(
                         width: 24,
                         height: 24,
@@ -136,7 +141,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        'Checking session...',
+                        l10n.checkingSession,
                         style: AppTextStyles.bodySecondary,
                         textAlign: TextAlign.center,
                       ),
@@ -164,7 +169,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              errorMessage,
+                              BankingFailureMessageMapper.forSplash(
+                                errorFailure,
+                                l10n: l10n,
+                              ),
                               style: AppTextStyles.bodySecondary.copyWith(
                                 color: AppColors.textPrimary,
                               ),
@@ -172,7 +180,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                             ),
                             const SizedBox(height: 20),
                             PrimaryButton(
-                              text: 'Retry',
+                              text: l10n.retry,
                               isLoading: _isChecking,
                               onPressed: _isChecking
                                   ? null

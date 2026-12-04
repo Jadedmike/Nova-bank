@@ -79,4 +79,49 @@ void main() {
       expect(Validators.validatePassword('P@ssw0rd!2026'), isNull);
     });
   });
+
+  group('Validators.normalizeEmail', () {
+    test('trims surrounding whitespace and converts to lowercase', () {
+      expect(
+        Validators.normalizeEmail('  Alice.Smith+Nova@Example.COM \t'),
+        'alice.smith+nova@example.com',
+      );
+    });
+  });
+
+  group('Validators.validateEmail', () {
+    test('returns empty error when email is empty or whitespace only', () {
+      expect(Validators.validateEmail(''), 'Email cannot be empty');
+      expect(Validators.validateEmail('   \t\n '), 'Email cannot be empty');
+    });
+
+    test('returns format error for malformed email addresses', () {
+      const invalidEmails = <String>[
+        'alice',
+        'alice@',
+        '@example.com',
+        'alice@example',
+        'alice@example.',
+        'alice@.com',
+        'alice smith@example.com',
+        'alice@sub..example.com',
+      ];
+
+      for (final email in invalidEmails) {
+        expect(
+          Validators.validateEmail(email),
+          'Enter a valid email address',
+          reason: 'Expected "$email" to be rejected',
+        );
+      }
+    });
+
+    test('accepts valid email addresses including padded mixed-case input', () {
+      expect(Validators.validateEmail('alice@example.com'), isNull);
+      expect(
+        Validators.validateEmail('  Alice.Smith+1@sub.example.co  '),
+        isNull,
+      );
+    });
+  });
 }
